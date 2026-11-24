@@ -61,12 +61,21 @@
             flex: 1;
             min-height: 0;
             background: #000;
+            overflow: hidden;
         }
         .connect-stage iframe {
             display: block;
             width: 100%;
             height: 100%;
             border: 0;
+            background: #000;
+        }
+        .connect-shell.is-fullscreen .connect-bar {
+            display: none;
+        }
+        .connect-shell.is-fullscreen .connect-stage {
+            flex: 1 1 auto;
+            height: 100%;
         }
         .connect-notice {
             position: absolute;
@@ -145,11 +154,15 @@
     var csrf = document.querySelector("[name='csrfmiddlewaretoken']").value;
     var status = document.querySelector("[data-status]");
     var computerName = status.textContent;
+    var shell = document.querySelector(".connect-shell");
+    var fullscreenBtn = document.querySelector("[data-fullscreen]");
     var session = null;
     var retried = false;
     var leaving = false;
     var connected = false;
     var timer = null;
+    var resizeTimer = null;
+    var lastResolution = "";
 
     function show(state, text) {
         loading.hidden = state !== "loading";
@@ -158,6 +171,43 @@
         if (state === "loading") status.textContent = "Opening…";
         if (state === "connected") status.textContent = computerName;
         if (state === "ended") status.textContent = "Disconnected";
+    }
+
+    function stageSize() {
+        var width = Math.max(1, Math.round(stage.clientWidth || window.innerWidth || 0));
+        var height = Math.max(1, Math.round(stage.clientHeight || window.innerHeight || 0));
+        // Keep even sizes; some remoting stacks reject odd dimensions.
+        width -= width % 2;
+        height -= height % 2;
+        return {width: Math.max(2, width), height: Math.max(2, height)};
+    }
+
+    function applyResolution(force) {
+        if (!session || !connected || typeof session.setResolution !== "function") return;
+        var size = stageSize();
+        if (size.width < 320 || size.height < 240) return;
+        var key = size.width + "x" + size.height;
+        if (!force && key === lastResolution) return;
+        lastResolution = key;
+        try {
+            session.setResolution(size.width, size.height, 0);
+        } catch (error) {}
+    }
+
+    function scheduleResolution(force) {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(function () {
+            applyResolution(!!force);
+        }, 120);
+    }
+
+    function setFullscreenUi(active) {
+        if (shell) shell.classList.toggle("is-fullscreen", !!active);
+        if (fullscreenBtn) {
+            fullscreenBtn.innerHTML = active
+                ? '<i class="bi bi-fullscreen-exit"></i> Exit full screen'
+                : '<i class="bi bi-arrows-fullscreen"></i> Full screen';
+        }
     }
 
     function fetchCode() {
@@ -177,6 +227,8 @@
 
     function connect() {
         show("loading");
+        connected = false;
+        lastResolution = "";
         fetchCode().then(function (ticket) {
             session = Wuying.WebSDK.createSession("computer-" + config.desktopId, {
                 openType: "inline",
@@ -193,7 +245,9 @@
                     toolbar: {visible: false},
                     language: "en-US",
                     reconnectType: "simple",
-                    exitCheck: false
+                    exitCheck: false,
+                    // Match the cloud PC to the browser window size on first connect.
+                    defaultResolution: "A"
                 }
             });
             session.addHandle("onConnected", function () {
@@ -201,8 +255,13 @@
                 retried = false;
                 clearTimeout(timer);
                 show("connected");
+                scheduleResolution(true);
+                // Fullscreen / layout can settle a moment after the first frame.
+                setTimeout(function () { scheduleResolution(true); }, 400);
+                setTimeout(function () { scheduleResolution(true); }, 1200);
             });
             session.addHandle("onDisConnected", function () {
+                connected = false;
                 if (!leaving) show("ended", "You are disconnected.");
             });
             session.addHandle("onError", function (data) {
@@ -227,13 +286,31 @@
         });
     }
 
-    document.querySelector("[data-fullscreen]").addEventListener("click", function () {
+    fullscreenBtn.addEventListener("click", function () {
         if (document.fullscreenElement) {
             document.exitFullscreen();
+        } else if (shell && shell.requestFullscreen) {
+            // Fullscreen the whole shell so the stage can use the full monitor,
+            // then hide the top bar via CSS while fullscreen is active.
+            shell.requestFullscreen();
         } else if (stage.requestFullscreen) {
             stage.requestFullscreen();
         }
     });
+    document.addEventListener("fullscreenchange", function () {
+        var active = !!document.fullscreenElement;
+        setFullscreenUi(active);
+        scheduleResolution(true);
+        setTimeout(function () { scheduleResolution(true); }, 300);
+    });
+    window.addEventListener("resize", function () {
+        scheduleResolution(false);
+    });
+    if (typeof ResizeObserver === "function") {
+        new ResizeObserver(function () {
+            scheduleResolution(false);
+        }).observe(stage);
+    }
     document.querySelector("[data-leave]").addEventListener("click", function () {
         leaving = true;
         if (session) {
