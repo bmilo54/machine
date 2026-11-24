@@ -172,6 +172,7 @@ class OfficeNetworkForm(forms.Form):
     def __init__(self, *args, bandwidth=None, **kwargs):
         super(OfficeNetworkForm, self).__init__(*args, **kwargs)
         self.fields["bandwidth_mode"].guide = BANDWIDTH_GUIDE
+        self.fields["internet_charge_type"].guide = BANDWIDTH_BILLING_GUIDE
         self.fields["bandwidth_mode"].widget.attrs.update({
             "data-default-peak": "10",
             "data-default-charge": "PayByTraffic",
@@ -658,7 +659,26 @@ BANDWIDTH_GUIDE = [
     },
     {
         "title": "Billing.",
-        "text": "Pay by data transfer charges downloads into the computers. Pay by bandwidth charges the peak for every hour the plan exists, including while the computers are off. Choosing no premium on this page removes the plan.",
+        "text": "After you turn on premium, pick Pay by data transfer or Pay by bandwidth on Bandwidth billing. Use the i next to that field for the difference. Choosing no premium on this page removes the plan.",
+    },
+]
+
+BANDWIDTH_BILLING_GUIDE = [
+    {
+        "title": "Pay by data transfer.",
+        "text": "You pay for downloads into the computers (inbound traffic), such as files, Windows updates, or video. Uploading from the computer and normal browsing outbound are not charged that way. Best value for light or uneven office use.",
+    },
+    {
+        "title": "Pay by bandwidth.",
+        "text": "You pay for the peak Mbps for every hour the plan exists, even when every computer is stopped or idle. Traffic volume does not change the bill. Better only when people pull a lot of data steadily all day.",
+    },
+    {
+        "title": "Which to pick.",
+        "text": "For one customer or a few users, start with Pay by data transfer and a low peak such as 10 Mbps. Switch to Pay by bandwidth only if the monthly traffic bill stays higher than a fixed peak plan.",
+    },
+    {
+        "title": "Changing the method.",
+        "text": "Alibaba replaces the current premium plan when you switch billing method. The peak is still shared by every computer in this office network.",
     },
 ]
 
