@@ -39,16 +39,38 @@ def gemini_key():
     return (getattr(settings, "GEMINI_API_KEY", "") or "").strip()
 
 
+def parse_one_date(raw):
+    """Accept 19/11/2026 or 2026-11-19. Returns a date or None."""
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d/%m/%y"):
+        try:
+            return datetime.strptime(raw, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def display_date(value):
+    """Show dates as day/month/year, e.g. 19/11/2026."""
+    if value is None:
+        return ""
+    if hasattr(value, "strftime"):
+        return value.strftime("%d/%m/%Y")
+    parsed = parse_one_date(value)
+    return parsed.strftime("%d/%m/%Y") if parsed else ""
+
+
 def parse_date_range(raw_from, raw_to):
     raw_from = (raw_from or "").strip()
     raw_to = (raw_to or "").strip()
     if not raw_from or not raw_to:
         return None, ""
-    try:
-        start_date = datetime.strptime(raw_from, "%Y-%m-%d").date()
-        end_date = datetime.strptime(raw_to, "%Y-%m-%d").date()
-    except ValueError:
-        return None, "Use a real start date and end date."
+    start_date = parse_one_date(raw_from)
+    end_date = parse_one_date(raw_to)
+    if start_date is None or end_date is None:
+        return None, "Use day/month/year, for example 19/11/2026."
     if end_date < start_date:
         return None, "The end date has to be the same day or later than the start date."
     if (end_date - start_date).days > 30:
@@ -56,7 +78,7 @@ def parse_date_range(raw_from, raw_to):
     zone = timezone.get_current_timezone()
     start = timezone.make_aware(datetime.combine(start_date, time.min), zone)
     end = timezone.make_aware(datetime.combine(end_date, time.max), zone)
-    return (start, end, start_date.isoformat(), end_date.isoformat()), ""
+    return (start, end, display_date(start_date), display_date(end_date)), ""
 
 
 def recording_rows(start, end, end_user_id="", desktop_id=""):

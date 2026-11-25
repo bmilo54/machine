@@ -30,7 +30,14 @@ from django.contrib.auth.models import User
 from apps.profiles.models import Profile
 from apps.virtuals.choices import DESKTOP_TYPE_SPECS, desktop_type_label, spec_summary
 from apps.virtuals.models import ActivityLog, CloudRegion, OfficeNetwork, VMProfile, VirtualMachine
-from apps.virtuals.screen_summary import parse_date_range, pending_count, recording_rows, summarize_next, work_notes
+from apps.virtuals.screen_summary import (
+    display_date,
+    parse_date_range,
+    pending_count,
+    recording_rows,
+    summarize_next,
+    work_notes,
+)
 from core.mixins import DashboardMixin, GroupRequiredMixin, WorkerRequiredMixin, is_worker
 from view_api.views import (
     AlibabaApiError,
@@ -2125,8 +2132,8 @@ class ReportListView(GroupRequiredMixin, DashboardMixin, TemplateView):
         raw_from = (self.request.GET.get("from") or "").strip()
         raw_to = (self.request.GET.get("to") or "").strip()
         if not raw_from and not raw_to:
-            raw_from = (today - timedelta(days=6)).isoformat()
-            raw_to = today.isoformat()
+            raw_from = display_date(today - timedelta(days=6))
+            raw_to = display_date(today)
         selected_range, range_error = parse_date_range(raw_from, raw_to)
         report_user = (self.request.GET.get("report_user") or "").strip()
         profiles = list(
@@ -2138,8 +2145,8 @@ class ReportListView(GroupRequiredMixin, DashboardMixin, TemplateView):
         known_ids = {profile.eds_end_user_id for profile in profiles}
         if report_user and report_user not in known_ids:
             report_user = ""
-        context["date_from"] = selected_range[2] if selected_range else raw_from
-        context["date_to"] = selected_range[3] if selected_range else raw_to
+        context["date_from"] = selected_range[2] if selected_range else display_date(raw_from) or raw_from
+        context["date_to"] = selected_range[3] if selected_range else display_date(raw_to) or raw_to
         context["range_start"] = selected_range[0] if selected_range else None
         context["range_end"] = selected_range[1] if selected_range else None
         context["range_ready"] = selected_range is not None
@@ -2229,7 +2236,10 @@ class ReportDownloadView(GroupRequiredMixin, DashboardMixin, View):
                 )
             )
         body = format_work_report_download(notes, selected_range[0], selected_range[1], report_user)
-        filename = "work-report-{}-to-{}.txt".format(selected_range[2], selected_range[3])
+        filename = "work-report-{}-to-{}.txt".format(
+            localtime(selected_range[0]).strftime("%Y-%m-%d"),
+            localtime(selected_range[1]).strftime("%Y-%m-%d"),
+        )
         response = HttpResponse(body.encode("utf-8-sig"), content_type="text/plain; charset=utf-8")
         response["Content-Disposition"] = 'attachment; filename="{}"'.format(filename)
         return response
