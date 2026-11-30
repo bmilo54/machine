@@ -108,6 +108,43 @@
         @keyframes connect-spin {
             to { transform: rotate(360deg); }
         }
+        .connect-modal {
+            position: fixed;
+            inset: 0;
+            z-index: 40;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+            background: rgba(0, 0, 0, 0.55);
+        }
+        .connect-modal[hidden] {
+            display: none;
+        }
+        .connect-modal-card {
+            width: min(26rem, 100%);
+            padding: 1.25rem;
+            border-radius: 14px;
+            background: #10261C;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+        }
+        .connect-modal-card h2 {
+            margin: 0 0 0.75rem;
+            font-size: 1.05rem;
+        }
+        .connect-modal-card p {
+            margin: 0 0 0.75rem;
+            color: rgba(255, 255, 255, 0.82);
+            font-size: 0.9rem;
+            line-height: 1.45;
+        }
+        .connect-modal-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            justify-content: flex-end;
+        }
     </style>
 </head>
 <body>
@@ -115,7 +152,18 @@
     <div class="connect-bar">
         <span class="connect-bar-name" data-status>{{ computer.name|default:"My computer" }}</span>
         <button class="connect-btn" type="button" data-fullscreen><i class="bi bi-arrows-fullscreen"></i> Full screen</button>
-        <a class="connect-btn" href="{% url 'view_dashboards:my_computer' %}" data-leave><i class="bi bi-x-lg"></i> Disconnect</a>
+        <button class="connect-btn" type="button" data-leave><i class="bi bi-x-lg"></i> Disconnect</button>
+    </div>
+    <div class="connect-modal" data-leave-modal hidden>
+        <div class="connect-modal-card" role="dialog" aria-modal="true" aria-labelledby="leave-title">
+            <h2 id="leave-title">Leave it on for about 5 minutes</h2>
+            <p>Disconnect now is fine. Before you turn the computer off, leave it running about <strong>5 minutes</strong> so the screen recording can upload.</p>
+            <p>Turning it off straight away can lose the last part of the recording.</p>
+            <div class="connect-modal-actions">
+                <button class="connect-btn" type="button" data-leave-cancel>Stay connected</button>
+                <a class="connect-btn" href="{% url 'view_dashboards:my_computer' %}" data-leave-confirm>Disconnect</a>
+            </div>
+        </div>
     </div>
     <div class="connect-stage" id="connect-stage">
         <iframe id="session-iframe" title="{{ computer.name|default:'My computer' }}" allow="clipboard-read; clipboard-write; fullscreen; microphone; camera; autoplay"></iframe>
@@ -150,7 +198,7 @@
     var stage = document.getElementById("connect-stage");
     var loading = document.querySelector("[data-state='loading']");
     var ended = document.querySelector("[data-state='ended']");
-    var endedText = document.querySelector("[data-ended-text]");
+    var endedText = document.querySelector("[data-ended-text]");?>
     var csrf = document.querySelector("[name='csrfmiddlewaretoken']").value;
     var status = document.querySelector("[data-status]");
     var computerName = status.textContent;
@@ -311,12 +359,34 @@
             scheduleResolution(false);
         }).observe(stage);
     }
-    document.querySelector("[data-leave]").addEventListener("click", function () {
-        leaving = true;
-        if (session) {
-            try { session.stop(); } catch (error) {}
-        }
-    });
+    var leaveBtn = document.querySelector("[data-leave]");
+    var leaveModal = document.querySelector("[data-leave-modal]");
+    var leaveCancel = document.querySelector("[data-leave-cancel]");
+    var leaveConfirm = document.querySelector("[data-leave-confirm]");
+    function closeLeaveModal() {
+        if (leaveModal) leaveModal.hidden = true;
+    }
+    if (leaveBtn && leaveModal) {
+        leaveBtn.addEventListener("click", function () {
+            leaveModal.hidden = false;
+        });
+    }
+    if (leaveCancel) {
+        leaveCancel.addEventListener("click", closeLeaveModal);
+    }
+    if (leaveModal) {
+        leaveModal.addEventListener("click", function (event) {
+            if (event.target === leaveModal) closeLeaveModal();
+        });
+    }
+    if (leaveConfirm) {
+        leaveConfirm.addEventListener("click", function () {
+            leaving = true;
+            if (session) {
+                try { session.stop(); } catch (error) {}
+            }
+        });
+    }
     document.querySelector("[data-reconnect]").addEventListener("click", function () {
         retried = false;
         connect();

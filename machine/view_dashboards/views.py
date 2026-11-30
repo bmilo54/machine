@@ -2583,6 +2583,40 @@ class MyComputerStartView(WorkerRequiredMixin, View):
         return HttpResponseRedirect(back)
 
 
+class MyComputerStopView(WorkerRequiredMixin, View):
+    def post(self, request, pk):
+        vm = get_object_or_404(worker_desktops(request.user), pk=pk)
+        back = reverse("view_dashboards:my_computer")
+        try:
+            refresh_desktop(vm)
+        except AlibabaApiError:
+            pass
+        if vm.status == "Stopped":
+            messages.info(request, "Your computer is already off.")
+            return HttpResponseRedirect(back)
+        if vm.status in ("Upgrading", "Updating"):
+            messages.info(request, "Your computer is being updated. Wait until that finishes.")
+            return HttpResponseRedirect(back)
+        if vm.status != "Running":
+            messages.info(request, "Your computer is busy. Wait a moment and try again.")
+            return HttpResponseRedirect(back)
+        try:
+            operate_desktop(request, vm, *POWER_ACTIONS["stop"])
+        except AlibabaApiError as exc:
+            if "not running" in str(exc).lower():
+                vm.status = "Stopped"
+                vm.save(update_fields=["status", "modified"])
+                messages.info(request, "Your computer is already off.")
+            else:
+                messages.error(request, "Your computer could not be turned off. Ask your administrator.")
+        else:
+            messages.success(
+                request,
+                "Turning off your computer. Next time, leave it on about 5 minutes after you disconnect so the screen recording can upload.",
+            )
+        return HttpResponseRedirect(back)
+
+
 class MyComputerConnectView(WorkerRequiredMixin, TemplateView):
     template_name = "view_dashboards/_group_dashboard/worker/connect.html"
 

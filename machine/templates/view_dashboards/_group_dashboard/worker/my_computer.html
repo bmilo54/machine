@@ -65,6 +65,10 @@
     .computer-card form {
         margin: 0;
     }
+    .computer-actions {
+        display: grid;
+        gap: 0.5rem;
+    }
 </style>
 {% endblock extra_css %}
 
@@ -72,7 +76,7 @@
 <div class="page-header">
     <div>
         <h1 class="page-title">My computer</h1>
-        <p class="page-subtitle">Turn on your computer, then open it here in your browser.</p>
+        <p class="page-subtitle">Turn on your computer, then open it here in your browser. After you finish, leave it on about 5 minutes before turning it off so the screen recording can upload.</p>
     </div>
 </div>
 
@@ -94,9 +98,21 @@
         <div class="computer-specs">{{ row.vm.cpu }} vCPU · {{ row.vm.ram }} GiB memory</div>
         {% endif %}
         {% if row.vm.status == 'Running' %}
-            <a class="btn btn-dark w-100" href="{% url 'view_dashboards:my_computer_connect' row.vm.pk %}">
-                <i class="bi bi-box-arrow-up-right me-1"></i> Open computer
-            </a>
+            <div class="computer-actions">
+                <a class="btn btn-dark w-100" href="{% url 'view_dashboards:my_computer_connect' row.vm.pk %}">
+                    <i class="bi bi-box-arrow-up-right me-1"></i> Open computer
+                </a>
+                <button
+                    class="btn btn-outline-secondary w-100"
+                    type="button"
+                    data-bs-toggle="modal"
+                    data-bs-target="#turnOffModal"
+                    data-stop-url="{% url 'view_dashboards:my_computer_stop' row.vm.pk %}"
+                    data-computer-name="{{ row.vm.name|default:'My computer' }}"
+                >
+                    <i class="bi bi-power me-1"></i> Turn off
+                </button>
+            </div>
         {% elif row.vm.status == 'Stopped' %}
             <form method="post" action="{% url 'view_dashboards:my_computer_start' row.vm.pk %}">
                 {% csrf_token %}
@@ -114,6 +130,28 @@
     </section>
     {% endfor %}
 </div>
+
+<div class="modal fade" id="turnOffModal" tabindex="-1" aria-labelledby="turnOffModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title fs-5" id="turnOffModalTitle">Wait about 5 minutes first</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-2">After you disconnect, leave <strong data-turnoff-name>this computer</strong> on for about <strong>5 minutes</strong> so the screen recording can upload.</p>
+                <p class="mb-0 text-muted-green">Turning it off straight away can lose the last part of the recording. Better: disconnect → wait ~5 minutes → then turn off.</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep it on</button>
+                <form method="post" action="#" data-turnoff-form class="m-0">
+                    {% csrf_token %}
+                    <button class="btn btn-dark" type="submit">Turn off now</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
 {% else %}
 <div class="card">
     <p class="mb-0">No computer is assigned to you yet. Ask your administrator.</p>
@@ -124,8 +162,19 @@
 {% block extra_js %}
 <script>
 (function () {
-    if (!document.querySelector("[data-auto-refresh]")) return;
-    setTimeout(function () { window.location.reload(); }, 8000);
+    if (document.querySelector("[data-auto-refresh]")) {
+        setTimeout(function () { window.location.reload(); }, 8000);
+    }
+    var modal = document.getElementById("turnOffModal");
+    if (!modal) return;
+    var form = modal.querySelector("[data-turnoff-form]");
+    var nameEl = modal.querySelector("[data-turnoff-name]");
+    modal.addEventListener("show.bs.modal", function (event) {
+        var button = event.relatedTarget;
+        if (!button || !form) return;
+        form.action = button.getAttribute("data-stop-url") || "#";
+        if (nameEl) nameEl.textContent = button.getAttribute("data-computer-name") || "this computer";
+    });
 })();
 </script>
 {% endblock extra_js %}
