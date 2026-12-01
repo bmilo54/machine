@@ -1578,9 +1578,9 @@ class RegionPolicyView(GroupRequiredMixin, DashboardFormMixin, FormView):
                 region=self.region.region_id,
             )
         old_value = self.region.policy_group_name or self.region.policy_group_id or 'Alibaba default policy'
-        return self._save_policy_choice(form, policy_id, websites_changed, old_value)
+        return self._save_policy_choice(form, policy_id, websites_changed, old_value, mode)
 
-    def _save_policy_choice(self, form, policy_id, websites_changed, old_value):
+    def _save_policy_choice(self, form, policy_id, websites_changed, old_value, mode="off"):
         stored_id = CloudRegion.objects.filter(pk=self.region.pk).values_list('policy_group_id', flat=True).first() or ''
         self.region.policy_group_id = policy_id
         self.region.policy_group_name = dict(self.policies).get(policy_id, '') if policy_id else ''
