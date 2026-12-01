@@ -204,11 +204,29 @@ def analyse_pending(start, end, end_user_id="", desktop_id="", limit=1):
         cache.delete(LOCK_KEY)
 
 
+MIN_FREE_DISK_BYTES = 1024 * 1024 * 1024  # 1 GiB headroom for download + frames
+
+
+def _disk_free_bytes(path):
+    try:
+        return shutil.disk_usage(path).free
+    except OSError:
+        return None
+
+
 def _summarize_one(row):
     signed_url = recording_signed_url(row["file_path"])
     if not signed_url:
         _save(row, "failed", "This recording could not be opened.", [])
         return "This recording could not be opened."
+    free = _disk_free_bytes(tempfile.gettempdir())
+    if free is not None and free < MIN_FREE_DISK_BYTES:
+        message = (
+            "The server disk is almost full ({:.1f} GiB free). "
+            "Free space, then try Report again."
+        ).format(free / (1024 * 1024 * 1024))
+        _save(row, "failed", message, [])
+        return message
     folder = tempfile.mkdtemp(prefix="screen-summary-")
     try:
         video_path = os.path.join(folder, "recording.mp4")

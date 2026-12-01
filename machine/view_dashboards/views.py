@@ -82,8 +82,24 @@ from view_api.views import (
     set_office_bandwidth,
     remove_wuying_user,
     operate_desktop,
+    rename_desktop,
     write_log,
 )
+
+WUYING_PASSWORD_ONCE_KEY = "wuying_password_once"
+
+
+def stash_wuying_password(request, label, username, password):
+    """Keep a new Wuying password in the session once. It is not stored on the profile."""
+    request.session[WUYING_PASSWORD_ONCE_KEY] = {
+        "label": label or "",
+        "username": username or "",
+        "password": password or "",
+    }
+
+
+def pop_wuying_password(request):
+    return request.session.pop(WUYING_PASSWORD_ONCE_KEY, None)
 from .forms import (
     OfficeNetworkForm,
     DesktopWebsiteForm,
@@ -1009,6 +1025,16 @@ class DesktopUpdateView(GroupRequiredMixin, DashboardFormMixin, UpdateView):
     def form_valid(self, form):
         previous = VirtualMachine.objects.select_related('user', 'current_profile').get(pk=self.object.pk)
         vm = form.save(commit=False)
+        renamed_in_alibaba = False
+
+        if previous.name != vm.name and vm.vm_id:
+            try:
+                rename_desktop(vm.vm_id, vm.name, vm.region or None)
+            except AlibabaApiError as exc:
+                log_desktop(self.request, vm, "API Error", details=str(exc))
+                form.add_error('name', 'Alibaba could not rename this computer: {}'.format(exc))
+                return self.form_invalid(form)
+            renamed_in_alibaba = True
 
         assigned_in_alibaba = False
         if previous.user_id != vm.user_id and vm.vm_id:
@@ -1036,6 +1062,11 @@ class DesktopUpdateView(GroupRequiredMixin, DashboardFormMixin, UpdateView):
             old_value = str(previous.user or '')
             new_value = str(vm.user or '')
             details = 'Changed assigned user'
+        elif previous.name != vm.name:
+            action = "Update"
+            old_value = previous.name or ''
+            new_value = vm.name or ''
+            details = 'Renamed desktop in Alibaba' if renamed_in_alibaba else 'Renamed desktop'
         elif (
             previous.cpu != vm.cpu
             or previous.ram != vm.ram
@@ -1058,6 +1089,8 @@ class DesktopUpdateView(GroupRequiredMixin, DashboardFormMixin, UpdateView):
             messages.success(self.request, 'Desktop assigned to {} in Alibaba. They will see it after signing in.'.format(vm.user))
         elif assigned_in_alibaba:
             messages.success(self.request, 'Desktop unassigned in Alibaba.')
+        elif renamed_in_alibaba:
+            messages.success(self.request, 'Desktop renamed in Alibaba. Sync will keep this name.')
         else:
             messages.success(self.request, 'Desktop updated.')
         return HttpResponseRedirect(self.get_success_url())
@@ -1377,6 +1410,39 @@ class DesktopWebsiteView(GroupRequiredMixin, DashboardFormMixin, FormView):
             details="Changed which websites this computer can open.",
         )
         messages.success(self.request, "Saved the website list for this computer only.")
+        if mode != "off":
+            detail_url = reverse("view_dashboards:desktop_detail", args=[self.desktop.pk])
+            try:
+                refresh_desktop(self.desktop)
+            except AlibabaApiError:
+                pass
+            if self.desktop.status == "Running":
+                try:
+                    lock_browser_secure_dns(self.desktop)
+                except AlibabaApiError as exc:
+                    log_desktop(self.request, self.desktop, "API Error", details=str(exc))
+                    messages.warning(
+                        self.request,
+                        "Website list saved, but Secure DNS could not be locked: {}. "
+                        "Open the computer and use Lock Secure DNS.".format(exc),
+                    )
+                else:
+                    log_desktop(
+                        self.request,
+                        self.desktop,
+                        "Update",
+                        details="Locked Chrome and Edge Secure DNS so website lists cannot be bypassed.",
+                    )
+                    messages.success(
+                        self.request,
+                        "Secure DNS is locked on this computer. Close Chrome and Edge once, then open them again.",
+                    )
+            else:
+                messages.warning(
+                    self.request,
+                    "Website list saved. Start the computer, then use Lock Secure DNS so Chrome and Edge cannot bypass the list.",
+                )
+            return HttpResponseRedirect(detail_url)
         return HttpResponseRedirect(reverse("view_dashboards:desktop_detail", args=[self.desktop.pk]))
 
 
@@ -1533,6 +1599,12 @@ class RegionPolicyView(GroupRequiredMixin, DashboardFormMixin, FormView):
                 self.request,
                 'Website access saved. Every Windows computer on this policy uses it now.',
             )
+            if mode != 'off':
+                messages.warning(
+                    self.request,
+                    'On each Running computer, open its detail page and choose Lock Secure DNS '
+                    'so Chrome and Edge cannot bypass this website list.',
+                )
         else:
             messages.success(self.request, 'Policy saved for {}.'.format(self.region))
         return HttpResponseRedirect(reverse('view_dashboards:region_list'))
@@ -1776,6 +1848,9 @@ class UserProfileListView(GroupRequiredMixin, DashboardMixin, ListView):
         context['unlinked_wuying_users'] = [
             user for end_user_id, user in sorted(wuying_users.items()) if end_user_id not in linked
         ]
+        context['wuying_password_once'] = pop_wuying_password(self.request)
+        # Clear any old cleartext passwords left from earlier builds.
+        Profile.objects.exclude(wuying_password="").update(wuying_password="")
         return context
 
 
@@ -1821,17 +1896,25 @@ class UserProfileCreateView(GroupRequiredMixin, DashboardFormMixin, FormView):
             return self.form_invalid(form)
 
         profile = Profile(user=user, eds_end_user_id=end_user_id, created_by=self.request.user)
-        if data['wuying_mode'] == 'create':
-            profile.wuying_password = data['wuying_password']
+        profile.wuying_password = ''
         profile.save()
         if data['wuying_mode'] == 'create':
+            stash_wuying_password(
+                self.request,
+                user.username,
+                end_user_id,
+                data['wuying_password'],
+            )
             log_desktop(
                 self.request, None, "Create user",
                 new_value=end_user_id,
                 details="Created the dashboard account and the Wuying user in Alibaba.",
                 desktop_name=user.username,
             )
-            messages.success(self.request, 'User created. They can sign in to this dashboard and to the Wuying app.')
+            messages.success(
+                self.request,
+                'User created. Copy the Wuying password now — it is shown once and is not stored.',
+            )
         else:
             log_desktop(
                 self.request, None, "Create user",
@@ -1914,8 +1997,15 @@ class UserProfilePasswordView(GroupRequiredMixin, DashboardFormMixin, FormView):
             )
             form.add_error(None, str(exc))
             return self.form_invalid(form)
-        self.profile.wuying_password = form.cleaned_data['new_password']
-        self.profile.save(update_fields=['wuying_password'])
+        if self.profile.wuying_password:
+            self.profile.wuying_password = ''
+            self.profile.save(update_fields=['wuying_password', 'modified'])
+        stash_wuying_password(
+            self.request,
+            self.profile.user.username,
+            self.profile.eds_end_user_id,
+            form.cleaned_data['new_password'],
+        )
         log_desktop(
             self.request, None, "Set password",
             details="Set a new Wuying password for {}.".format(self.profile.eds_end_user_id),
@@ -1923,7 +2013,9 @@ class UserProfilePasswordView(GroupRequiredMixin, DashboardFormMixin, FormView):
         )
         messages.success(
             self.request,
-            'New Wuying password set for {}. It is shown on the Users page.'.format(self.profile.eds_end_user_id),
+            'New Wuying password set for {}. Copy it now — it is shown once and is not stored.'.format(
+                self.profile.eds_end_user_id,
+            ),
         )
         return HttpResponseRedirect(reverse('view_dashboards:user_profile_list'))
 

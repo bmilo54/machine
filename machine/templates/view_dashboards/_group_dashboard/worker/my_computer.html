@@ -140,10 +140,12 @@
             </div>
             <div class="modal-body">
                 <p class="mb-2">After you disconnect, leave <strong data-turnoff-name>this computer</strong> on for about <strong>5 minutes</strong> so the screen recording can upload.</p>
-                <p class="mb-0 text-muted-green">Turning it off straight away can lose the last part of the recording. Better: disconnect → wait ~5 minutes → then turn off.</p>
+                <p class="mb-2 text-muted-green">Turning it off straight away can lose the last part of the recording. Better: disconnect → wait ~5 minutes → then turn off.</p>
+                <p class="mb-0 small" data-remind-status hidden></p>
             </div>
-            <div class="modal-footer">
+            <div class="modal-footer flex-wrap">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep it on</button>
+                <button type="button" class="btn btn-outline-dark" data-remind-turnoff>Remind me in 5 minutes</button>
                 <form method="post" action="#" data-turnoff-form class="m-0">
                     {% csrf_token %}
                     <button class="btn btn-dark" type="submit">Turn off now</button>
@@ -169,12 +171,62 @@
     if (!modal) return;
     var form = modal.querySelector("[data-turnoff-form]");
     var nameEl = modal.querySelector("[data-turnoff-name]");
+    var remindBtn = modal.querySelector("[data-remind-turnoff]");
+    var remindStatus = modal.querySelector("[data-remind-status]");
+    var remindTimer = null;
+    var pendingStopUrl = "";
+    var pendingName = "this computer";
+
     modal.addEventListener("show.bs.modal", function (event) {
         var button = event.relatedTarget;
         if (!button || !form) return;
-        form.action = button.getAttribute("data-stop-url") || "#";
-        if (nameEl) nameEl.textContent = button.getAttribute("data-computer-name") || "this computer";
+        pendingStopUrl = button.getAttribute("data-stop-url") || "#";
+        pendingName = button.getAttribute("data-computer-name") || "this computer";
+        form.action = pendingStopUrl;
+        if (nameEl) nameEl.textContent = pendingName;
+        if (remindStatus) {
+            remindStatus.hidden = true;
+            remindStatus.textContent = "";
+        }
+        if (remindBtn) remindBtn.disabled = false;
     });
+
+    function finishRemind() {
+        remindTimer = null;
+        if (remindStatus) {
+            remindStatus.hidden = false;
+            remindStatus.textContent = "5 minutes are up. You can turn off " + pendingName + " now.";
+        }
+        if (remindBtn) remindBtn.disabled = false;
+        if (window.Notification && Notification.permission === "granted") {
+            try {
+                new Notification("VMWare", {
+                    body: "You can turn off " + pendingName + " now. The screen recording should have uploaded."
+                });
+            } catch (error) {}
+        }
+        if (window.bootstrap && bootstrap.Modal) {
+            bootstrap.Modal.getOrCreateInstance(modal).show();
+        }
+    }
+
+    if (remindBtn) {
+        remindBtn.addEventListener("click", function () {
+            if (remindTimer) clearTimeout(remindTimer);
+            remindBtn.disabled = true;
+            if (remindStatus) {
+                remindStatus.hidden = false;
+                remindStatus.textContent = "Reminder set. Leave the computer on. We will nudge you in 5 minutes.";
+            }
+            if (window.Notification && Notification.permission === "default") {
+                Notification.requestPermission();
+            }
+            if (window.bootstrap && bootstrap.Modal) {
+                bootstrap.Modal.getOrCreateInstance(modal).hide();
+            }
+            remindTimer = setTimeout(finishRemind, 5 * 60 * 1000);
+        });
+    }
 })();
 </script>
 {% endblock extra_js %}

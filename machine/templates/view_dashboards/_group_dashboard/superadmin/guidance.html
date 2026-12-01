@@ -17,7 +17,7 @@
         </li>
         <li class="mb-4">
             <strong>Create the person on this dashboard.</strong>
-            <p class="mb-1">Each computer belongs to one user. Add a user creates the dashboard account and the Wuying login together. You do not use the admin site. If the Wuying password box is empty, the dashboard makes one and shows it on the Users page. Edit and delete are on that same page.</p>
+            <p class="mb-1">Each computer belongs to one user. Add a user creates the dashboard account and the Wuying login together. You do not use the admin site. If the Wuying password box is empty, the dashboard makes one and shows it once on the Users page for you to copy. It is not stored. Edit, delete, and Set password are on that same page.</p>
             <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:user_profile_create' %}"><i class="bi bi-person-plus" aria-hidden="true"></i> Add a user</a>
         </li>
         <li class="mb-4">
@@ -61,7 +61,7 @@
         </li>
         <li class="mb-4">
             <strong>Or send the Wuying sign-in details.</strong>
-            <p class="mb-1">In the Wuying app, choose Enterprise &amp; Business, enter the office network ID of the person's computer, then the username and password from the Users page. On the desktop list, the clipboard button copies this text for one user with the right office network ID.</p>
+            <p class="mb-1">In the Wuying app, choose Enterprise &amp; Business, enter the office network ID of the person's computer, then the username and the password you copied when the user was created or reset. On the desktop list, the clipboard button copies sign-in steps with the office network ID and username.</p>
             <p class="d-flex flex-wrap gap-2 mb-2">
                 <a class="btn-table-action guidance-step" href="{{ wuying_download_url }}" target="_blank" rel="noopener"><i class="bi bi-download" aria-hidden="true"></i> Download the Wuying app</a>
                 <a class="btn-table-action guidance-step" href="{{ wuying_web_url }}" target="_blank" rel="noopener"><i class="bi bi-globe" aria-hidden="true"></i> Open the browser client</a>

@@ -13,6 +13,20 @@
 <div class="alert alert-warning">Could not load Wuying users from Alibaba: {{ wuying_error }}</div>
 {% endif %}
 
+{% if wuying_password_once %}
+<div class="alert alert-warning" role="status">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div>
+            <strong>Copy this Wuying password now</strong> for {{ wuying_password_once.label }}
+            ({% if wuying_password_once.username %}{{ wuying_password_once.username }}{% else %}Wuying user{% endif %}).
+            It will not be shown again.
+            <div class="mt-1"><code data-once-password>{{ wuying_password_once.password }}</code></div>
+        </div>
+        <button class="btn btn-dark btn-sm" type="button" data-copy-text="{{ wuying_password_once.password }}">Copy password</button>
+    </div>
+</div>
+{% endif %}
+
 <div class="table-card-custom">
     <div class="table-responsive">
         <table class="table-custom">
@@ -49,15 +63,9 @@
                         {% endif %}
                     </td>
                     <td>
-                        {% if account.profile.wuying_password %}
-                            <span class="d-inline-flex align-items-center gap-1">
-                                <code>{{ account.profile.wuying_password }}</code>
-                                <button class="table-btn-action border-0 bg-transparent" type="button" title="Copy password" data-copy-text="{{ account.profile.wuying_password }}">
-                                    <i class="bi bi-clipboard"></i>
-                                </button>
-                            </span>
-                        {% else %}
-                            Not stored
+                        <span class="text-muted-green">Not stored</span>
+                        {% if account.profile.eds_end_user_id %}
+                        <div class="table-user-sub">Use Set password to create one and copy it once.</div>
                         {% endif %}
                     </td>
                     <td>

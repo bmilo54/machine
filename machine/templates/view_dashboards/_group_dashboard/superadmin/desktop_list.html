@@ -81,8 +81,7 @@
                     <td class="text-center">
                         {% if desktop.user.profile.eds_end_user_id %}
                         <button class="table-btn-action border-0 bg-transparent" type="button" title="Copy sign-in info for {{ desktop.user }}"
-                                data-copy-signin data-office-network="{{ desktop.directory_id }}" data-username="{{ desktop.user.profile.eds_end_user_id }}"
-                                data-password="{{ desktop.user.profile.wuying_password }}">
+                                data-copy-signin data-office-network="{{ desktop.directory_id }}" data-username="{{ desktop.user.profile.eds_end_user_id }}">
                             <i class="bi bi-clipboard"></i>
                         </button>
                         {% endif %}
@@ -230,7 +229,7 @@ document.querySelectorAll("[data-copy-signin]").forEach(function (button) {
         ];
         if (button.dataset.username) {
             lines.push("4. Username: " + button.dataset.username);
-            lines.push("5. Password: " + (button.dataset.password || "the one your admin gave you."));
+            lines.push("5. Password: the one your admin gave you (shown once when created or reset).");
         } else {
             lines.push("4. Sign in with the username and password your admin gave you.");
         }

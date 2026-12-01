@@ -580,6 +580,19 @@ class VirtualMachineForm(forms.ModelForm):
             users = User.objects.filter(pk=self.instance.user_id) | users
         self.fields['user'].queryset = users.order_by("username")
         self.fields['current_profile'].queryset = VMProfile.objects.order_by('name')
+        if 'name' in self.fields:
+            self.fields['name'].label = "Desktop name"
+            self.fields['name'].help_text = "Saved here and on Alibaba, so sync keeps this name."
+
+    def clean_name(self):
+        name = (self.cleaned_data.get("name") or "").strip()
+        if not name:
+            raise forms.ValidationError("Enter a desktop name.")
+        if len(name) > 64:
+            raise forms.ValidationError("Use 64 characters or fewer.")
+        if name.lower().startswith(("http://", "https://")) or not name[0].isalpha():
+            raise forms.ValidationError("Start the name with a letter.")
+        return name
 
 
 DESKTOP_TYPE_GUIDE = [
@@ -813,7 +826,7 @@ class DashboardUserCreateForm(forms.Form):
         label="Wuying password",
         required=False,
         widget=forms.PasswordInput(render_value=False),
-        help_text="Leave empty and the dashboard makes a 12 character password. It is shown on the Users page.",
+        help_text="Leave empty and the dashboard makes a 12 character password. It is shown once after save, then not stored.",
     )
     display_name = forms.CharField(label="Wuying display name", required=False, max_length=64)
 

@@ -1151,6 +1151,23 @@ def delete_cloud_desktop(vm_id, region_id=None):
         call_ecd("DeleteDesktops", {"DesktopId.1": vm_id})
 
 
+def rename_desktop(vm_id, name, region_id=None):
+    """Push a new DesktopName to Alibaba so sync does not overwrite the local name."""
+    if not vm_id:
+        raise AlibabaApiError("This desktop has no Alibaba desktop ID yet.")
+    name = (name or "").strip()
+    if not name:
+        raise AlibabaApiError("Enter a desktop name.")
+    with in_region(region_id):
+        call_ecd(
+            "ModifyDesktopName",
+            {
+                "DesktopId": vm_id,
+                "NewDesktopName": name,
+            },
+        )
+
+
 def assign_desktop_user(vm_id, end_user_id="", region_id=None):
     extra = {"DesktopId": vm_id}
     if end_user_id:

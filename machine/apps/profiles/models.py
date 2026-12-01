@@ -22,7 +22,7 @@ class Profile(TimeStampedModel):
         verbose_name="Wuying password",
         max_length=15,
         blank=True,
-        help_text="Last password the dashboard set in Alibaba, so an admin can send it to the user.",
+        help_text="Unused. New Wuying passwords are shown once in the session and are not kept here.",
     )
 
     class Meta:
