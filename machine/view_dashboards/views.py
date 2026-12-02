@@ -1452,25 +1452,31 @@ class DesktopSecureDnsView(GroupRequiredMixin, DashboardMixin, View):
     def post(self, request, pk):
         vm = get_object_or_404(VirtualMachine, pk=pk)
         detail_url = reverse("view_dashboards:desktop_detail", args=[pk])
-        if not vm.vm_id:
-            messages.error(request, "Save an Alibaba desktop ID before locking Secure DNS.")
+        wants_json = "application/json" in (request.headers.get("Accept") or "")
+
+        def fail(message):
+            if wants_json:
+                return JsonResponse({"ok": False, "detail": message}, status=400)
+            messages.error(request, message)
             return HttpResponseRedirect(detail_url)
+
+        if not vm.vm_id:
+            return fail("Save an Alibaba desktop ID before locking Secure DNS.")
         try:
             lock_browser_secure_dns(vm)
         except AlibabaApiError as exc:
             log_desktop(request, vm, "API Error", details=str(exc))
-            messages.error(request, str(exc))
-            return HttpResponseRedirect(detail_url)
+            return fail(str(exc))
         log_desktop(
             request,
             vm,
             "Update",
             details="Locked Chrome and Edge Secure DNS so website lists cannot be bypassed.",
         )
-        messages.success(
-            request,
-            "Secure DNS is locked on this computer. Close Chrome and Edge once, then open them again.",
-        )
+        message = "Secure DNS is locked on this computer. Close Chrome and Edge once, then open them again."
+        if wants_json:
+            return JsonResponse({"ok": True, "detail": message})
+        messages.success(request, message)
         return HttpResponseRedirect(detail_url)
 
 
