@@ -2724,10 +2724,13 @@ class MyComputerConnectView(WorkerRequiredMixin, TemplateView):
         return super(MyComputerConnectView, self).dispatch(request, *args, **kwargs)
 
     def get(self, request, *args, **kwargs):
-        try:
-            refresh_desktop(self.vm)
-        except AlibabaApiError:
-            pass
+        # Only ask Alibaba for the latest status when our record says it is not running.
+        # A running computer is checked again when the ticket is requested.
+        if self.vm.status != "Running":
+            try:
+                refresh_desktop(self.vm)
+            except AlibabaApiError:
+                pass
         if self.vm.status != "Running":
             messages.info(request, "Turn on your computer first.")
             return HttpResponseRedirect(reverse("view_dashboards:my_computer"))

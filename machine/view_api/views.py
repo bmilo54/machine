@@ -1647,7 +1647,8 @@ def connection_ticket(vm, client_type=""):
         extra["EndUserId"] = end_user_id
 
     task_id = ""
-    for _ in range(8):
+    # Poll quickly; the ticket is usually ready within a second or two.
+    for _ in range(25):
         params = dict(extra)
         if task_id:
             params["TaskId"] = task_id
@@ -1660,7 +1661,7 @@ def connection_ticket(vm, client_type=""):
         if status == "FAILED":
             raise AlibabaApiError(payload.get("TaskMessage") or "Failed to get a connection ticket.")
         task_id = payload.get("TaskId") or task_id
-        time.sleep(1)
+        time.sleep(0.3)
     raise AlibabaApiError("The connection ticket is still being prepared. Try again in a moment.")
 
 
