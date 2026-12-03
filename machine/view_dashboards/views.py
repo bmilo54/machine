@@ -377,9 +377,8 @@ def spec_from_summary(text):
 def desktop_life(logs, vm, now):
     spec = None
     exist_start = None
+    created_start = None
     exist_end = None
-    opened = None
-    running = []
     name = ""
     region = ""
     for log in logs:
@@ -393,21 +392,8 @@ def desktop_life(logs, vm, now):
                 spec = parsed
         if log.action == "Create" and exist_start is None:
             exist_start = log.created
-        elif log.action in ("Start", "Restart") and opened is None:
-            opened = log.created
-        elif log.action == "Stop":
-            if opened is not None:
-                running.append((opened, log.created))
-                opened = None
-            elif not running and exist_start and exist_start < log.created:
-                # A new computer is already running. Stop with no Start
-                # closes that first run at the click, not at the last visit.
-                running.append((exist_start, log.created))
+            created_start = log.created
         elif log.action == "Delete" and exist_end is None:
-            # Do not treat Start→Delete as one long running bill. Stop often
-            # happens outside the dashboard, so visits/start events decide
-            # the on hours; the rest until Delete is disk only.
-            opened = None
             exist_end = log.created
     if vm is not None and vm.region:
         region = vm.region
@@ -418,23 +404,20 @@ def desktop_life(logs, vm, now):
         if exist_start is None:
             exist_start = vm.created
         exist_end = now
-        # An open Start without Stop is not billed until now here.
-        # usage_windows closes it from visits and start events, or until
-        # now only while the computer is still Running.
     return {
         "name": name or "Untitled",
         "region": region,
         "spec": spec,
         "exist_start": exist_start,
+        "created_start": created_start,
         "exist_end": exist_end,
-        "running": running,
+        "running": [],
         "vm": vm,
     }
 
 
-# A visit more than this long after the previous one starts a new run.
-# Shorter gaps stay on the full hourly price, because the computer was
-# still running between those visits.
+# If a computer stopped outside the dashboard without a Stop event, a gap
+# longer than this between activity events ends the previous run.
 RUNNING_GAP = timedelta(hours=3)
 
 
@@ -452,89 +435,96 @@ def merge_intervals(intervals):
     return merged
 
 
-def visit_windows(exist_start, exist_end, pairs):
-    windows = []
-    cluster_start = None
-    cluster_end = None
-    for connect, disconnect in sorted(pairs):
-        connect = max(connect, exist_start)
-        disconnect = min(disconnect, exist_end)
-        if disconnect <= connect:
-            continue
-        if cluster_end is None:
-            if exist_start <= connect and connect - exist_start <= RUNNING_GAP:
-                cluster_start = exist_start
-            else:
-                cluster_start = connect
-            cluster_end = disconnect
-            continue
-        if connect - cluster_end <= RUNNING_GAP:
-            cluster_end = max(cluster_end, disconnect)
-        else:
-            windows.append((cluster_start, cluster_end))
-            cluster_start = connect
-            cluster_end = disconnect
-    if cluster_end is not None:
-        windows.append((cluster_start, cluster_end))
-    return windows
+EVENT_ORDER = {"stop": 0, "start": 1, "connect": 2, "disconnect": 3}
 
 
-def activity_windows(exist_start, exist_end, starts, pairs, open_to=None):
-    """Cluster starts and connect sessions. Gaps longer than RUNNING_GAP end a run."""
-    points = []
+def activity_windows(exist_start, exist_end, starts, stops, pairs, open_to=None):
+    """Build ON intervals from start, stop, and connect/disconnect events.
+
+    Stop events always end the current run so runs never bridge across a Stop.
+    When a stop event is missing, gaps longer than RUNNING_GAP end the run.
+    """
+    events = []
     for when in starts or []:
         if when and exist_start <= when <= exist_end:
-            points.append((when, "start"))
+            events.append((when, EVENT_ORDER["start"], "start"))
+    for when in stops or []:
+        if when and exist_start <= when <= exist_end:
+            events.append((when, EVENT_ORDER["stop"], "stop"))
     for connect, disconnect in sorted(pairs or []):
         connect = max(connect, exist_start)
         disconnect = min(disconnect, exist_end)
         if disconnect <= connect:
             continue
-        points.append((connect, "connect"))
-        points.append((disconnect, "disconnect"))
-    points.sort()
+        events.append((connect, EVENT_ORDER["connect"], "connect"))
+        events.append((disconnect, EVENT_ORDER["disconnect"], "disconnect"))
+    events.sort()
+
     windows = []
-    cluster_start = None
-    cluster_end = None
-    for when, _kind in points:
-        if cluster_end is None:
-            cluster_start = exist_start if when - exist_start <= RUNNING_GAP else when
-            cluster_end = when
-            continue
-        if when - cluster_end <= RUNNING_GAP:
-            cluster_end = max(cluster_end, when)
-            continue
-        windows.append((cluster_start, cluster_end))
-        cluster_start = when
-        cluster_end = when
-    if cluster_end is not None:
-        end_at = cluster_end
-        if open_to is not None and open_to >= cluster_start:
-            end_at = max(end_at, open_to)
-        windows.append((cluster_start, end_at))
-    elif open_to is not None and exist_start <= open_to <= exist_end:
-        boot = open_to
-        windows.append((boot, open_to))
-    return windows
+    run_start = None
+    last_activity = None
+    in_visit = False
+
+    for when, _order, kind in events:
+        if kind == "stop":
+            if run_start is not None and when > run_start:
+                windows.append((run_start, when))
+            run_start = None
+            last_activity = None
+            in_visit = False
+        elif kind == "start":
+            if run_start is None:
+                run_start = when
+                last_activity = when
+            elif not in_visit and when - last_activity > RUNNING_GAP:
+                if last_activity > run_start:
+                    windows.append((run_start, last_activity))
+                run_start = when
+                last_activity = when
+            else:
+                last_activity = max(last_activity, when)
+        elif kind == "connect":
+            if run_start is None:
+                run_start = when
+                last_activity = when
+            elif not in_visit and when - last_activity > RUNNING_GAP:
+                if last_activity > run_start:
+                    windows.append((run_start, last_activity))
+                run_start = when
+                last_activity = when
+            else:
+                last_activity = max(last_activity, when)
+            in_visit = True
+        elif kind == "disconnect":
+            if run_start is not None:
+                last_activity = max(last_activity, when)
+            in_visit = False
+
+    if run_start is not None:
+        if open_to is not None and open_to > run_start:
+            windows.append((run_start, min(open_to, exist_end)))
+        elif last_activity is not None and last_activity > run_start:
+            windows.append((run_start, last_activity))
+
+    return merge_intervals(windows)
 
 
-def usage_windows(life, pairs, now, starts=None):
+def usage_windows(life, pairs, now, starts=None, stops=None):
     start = life["exist_start"]
     if not start:
         return []
     end = life["exist_end"] or now
     vm = life["vm"]
-    trusted = list(life["running"] or [])
-    open_to = None
-    seed = list(starts or [])
-    if vm is not None and vm.status in ("Running", "Starting"):
-        open_to = now
-        boot = start
-        if vm.last_start_time and vm.last_start_time >= start:
-            boot = vm.last_start_time
-        seed.append(boot)
-    activity = activity_windows(start, end, seed, pairs or [], open_to=open_to)
-    return merge_intervals(trusted + activity)
+    seed_starts = list(starts or [])
+    seed_stops = list(stops or [])
+    if life.get("created_start"):
+        seed_starts.append(life["created_start"])
+    if vm is not None and vm.last_start_time and start <= vm.last_start_time <= end:
+        seed_starts.append(vm.last_start_time)
+    if vm is not None and vm.last_stop_time and start <= vm.last_stop_time <= end:
+        seed_stops.append(vm.last_stop_time)
+    open_to = now if (vm is not None and vm.status in ("Running", "Starting")) else None
+    return activity_windows(start, end, seed_starts, seed_stops, pairs or [], open_to=open_to)
 
 
 def cost_chart(points):
@@ -614,6 +604,10 @@ def cost_chart(points):
 def desktop_cost_report():
     now = timezone.now()
     month_start = localtime(now).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    try:
+        sync_desktops_if_stale()
+    except AlibabaApiError:
+        pass
     ensure_desktop_types()
     current = {
         vm.vm_id: vm
@@ -630,9 +624,11 @@ def desktop_cost_report():
     visits = {}
     open_visit = {}
     starts = {}
+    stops = {}
     try:
         timed = []
-        for event in describe_usage_events(month_start, now):
+        # Look back a week before month start so runs crossing into this month are captured.
+        for event in describe_usage_events(month_start - timedelta(days=7), now):
             kind = event.get("EventType")
             desktop_id = event.get("DesktopId") or ""
             when = parse_alibaba_time(event.get("EventTime"))
@@ -649,6 +645,10 @@ def desktop_cost_report():
                 starts.setdefault(desktop_id, []).append(when)
                 continue
             if kind == "DESKTOP_STOP":
+                stops.setdefault(desktop_id, []).append(when)
+                started = open_visit.pop(desktop_id, None)
+                if started and when > started:
+                    visits.setdefault(desktop_id, []).append((started, when))
                 continue
             if kind == "DESKTOP_CONNECT":
                 open_visit[desktop_id] = when
@@ -656,9 +656,14 @@ def desktop_cost_report():
             started = open_visit.pop(desktop_id, None)
             if started and when > started:
                 visits.setdefault(desktop_id, []).append((started, when))
+        for desktop_id, started in open_visit.items():
+            vm = current.get(desktop_id)
+            if vm is not None and vm.status in ("Running", "Starting") and now > started:
+                visits.setdefault(desktop_id, []).append((started, now))
     except AlibabaApiError:
         visits = {}
         starts = {}
+        stops = {}
 
     daily = {}
     rows = []
@@ -667,11 +672,22 @@ def desktop_cost_report():
     for cloud_id, logs in grouped.items():
         life = desktop_life(logs, current.get(cloud_id), now)
         log_starts = [log.created for log in logs if log.action in ("Start", "Restart")]
+        log_stops = [log.created for log in logs if log.action == "Stop"]
+        all_starts = (starts.get(cloud_id) or []) + log_starts
+        all_stops = (stops.get(cloud_id) or []) + log_stops
+        if life["exist_start"] and not life.get("created_start"):
+            earlier = [t for t in all_starts + all_stops if t < life["exist_start"]]
+            for c, _d in visits.get(cloud_id) or []:
+                if c < life["exist_start"]:
+                    earlier.append(c)
+            if earlier:
+                life["exist_start"] = min(earlier)
         life["running"] = usage_windows(
             life,
             visits.get(cloud_id),
             now,
-            starts=(starts.get(cloud_id) or []) + log_starts,
+            starts=all_starts,
+            stops=all_stops,
         )
         if not life["exist_start"] or not life["exist_end"]:
             continue
