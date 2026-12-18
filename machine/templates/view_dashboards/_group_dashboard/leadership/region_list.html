@@ -1,0 +1,118 @@
+{% extends "view_dashboards/base.html" %}
+
+{% block extra_css %}
+<style>
+    .region-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+        gap: 0.5rem 1rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .region-grid label {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.55rem 0.75rem;
+        border: 1px solid #DCFCE7;
+        border-radius: 10px;
+        cursor: pointer;
+        margin: 0;
+        height: 100%;
+    }
+    .region-grid input {
+        flex: none;
+        margin: 0;
+    }
+    .region-grid input:checked + span {
+        font-weight: 600;
+    }
+    .region-grid label:has(input:checked) {
+        background: #F7FAF8;
+        border-color: #072F1F;
+    }
+    .region-grid fieldset[disabled] label,
+    form[data-locked="1"] .region-grid label {
+        cursor: default;
+        opacity: 0.85;
+    }
+</style>
+{% endblock extra_css %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">{{ page_title }}</h1>
+        <p class="page-subtitle">{{ page_subtitle }}</p>
+    </div>
+</div>
+
+{% if selected_rows %}
+<div class="table-card-custom mb-4">
+    <div class="table-header-control">
+        <h2 class="card-title mb-0">Selected for this account</h2>
+    </div>
+    <div class="table-responsive">
+        <table class="table-custom">
+            <thead>
+                <tr>
+                    <th>Region</th>
+                    <th>Office networks</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in selected_rows %}
+                <tr>
+                    <td>
+                        <div class="table-user-name">{{ row.region.name|default:row.region.region_id }}</div>
+                        <div class="table-user-sub">{{ row.region.region_id }}</div>
+                    </td>
+                    <td>
+                        {% for network in row.networks %}
+                            <div class="mb-1">
+                                <div class="table-user-name">{{ network.display_name }}</div>
+                                <div class="table-user-sub">{{ network.directory_id }}</div>
+                            </div>
+                        {% empty %}
+                            <span class="text-muted-green">No office network yet. Ask the superadmin to create one.</span>
+                        {% endfor %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+
+<form method="post" class="card" novalidate{% if form_locked %} data-locked="1"{% endif %}>
+    {% csrf_token %}
+    <h2 class="card-title mb-1">Regions for this account</h2>
+    <p class="form-text mt-0 mb-3">{{ form.regions.help_text }}</p>
+    {% if form.non_field_errors %}
+        <div class="alert alert-danger">{{ form.non_field_errors }}</div>
+    {% endif %}
+    {% if form.regions.errors %}
+        <div class="alert alert-danger">{{ form.regions.errors|join:" " }}</div>
+    {% endif %}
+    <fieldset class="border-0 p-0 m-0"{% if form_locked %} disabled{% endif %}>
+        <ul class="region-grid">
+            {% for choice in form.regions %}
+            <li>
+                <label for="{{ choice.id_for_label }}">
+                    {{ choice.tag }}
+                    <span>{{ choice.choice_label }}</span>
+                </label>
+            </li>
+            {% empty %}
+            <li class="text-muted-green">No regions are turned on yet. Ask the superadmin to enable regions first.</li>
+            {% endfor %}
+        </ul>
+    </fieldset>
+    <div class="d-flex gap-2 mt-3">
+        <button class="btn btn-success" type="submit"{% if form_locked %} disabled{% endif %}>{{ submit_label|default:"Save regions" }}</button>
+        <a class="btn btn-danger" href="{{ cancel_url }}">Cancel</a>
+    </div>
+</form>
+{% endblock content %}

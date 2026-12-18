@@ -33,6 +33,8 @@
         <div class="flex-grow-1 overflow-y-auto">
             {% if is_worker %}
                 {% include 'view_dashboards/_group_dashboard/worker/_sidebar.html' %}
+            {% elif is_leadership and not is_superadmin %}
+                {% include 'view_dashboards/_group_dashboard/leadership/_sidebar.html' %}
             {% else %}
                 {% include 'view_dashboards/_group_dashboard/superadmin/_sidebar.html' %}
             {% endif %}
@@ -45,7 +47,7 @@
             <div class="sidebar-profile-info">
                 <div class="sidebar-profile-name">{{ user.username }}</div>
                 <div class="sidebar-profile-email">
-                    {% if is_superadmin %}Super Admin{% elif is_staff %}Staff{% else %}{{ user.email|default:"Signed in" }}{% endif %}
+                    {% if is_superadmin %}Super Admin{% elif is_leadership %}Leadership{% if leadership %} · {{ leadership.company.name }}{% endif %}{% elif is_staff %}Staff{% else %}{{ user.email|default:"Signed in" }}{% endif %}
                 </div>
             </div>
         </div>

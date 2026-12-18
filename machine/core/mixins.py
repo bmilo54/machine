@@ -64,18 +64,21 @@ class GroupRequiredMixin(object):
 
         return super(GroupRequiredMixin, self).dispatch(request, *args, **kwargs)
 
+
 class DashboardMixin(LoginRequiredMixin):
     login_url = reverse_lazy('view_dashboards:login')
     redirect_field_name = 'redirect_to'
 
     is_superadmin = False
     is_staff = False
+    is_leadership = False
 
     def dispatch(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
             return super(DashboardMixin, self).dispatch(request, *args, **kwargs)
         self.is_superadmin = request.user.groups.filter(name="superadmin").exists()
         self.is_staff = request.user.groups.filter(name="staff").exists()
+        self.is_leadership = request.user.groups.filter(name="leadership").exists()
         if not request.user.groups.all():
             if is_worker(request.user):
                 return redirect(reverse("view_dashboards:my_computer"))
@@ -89,5 +92,122 @@ class DashboardMixin(LoginRequiredMixin):
         context = super(DashboardMixin, self).get_context_data(**kwargs)
         context['is_superadmin'] = self.is_superadmin
         context['is_staff'] = self.is_staff
+        context['is_leadership'] = self.is_leadership
+        if self.is_leadership and not self.is_superadmin:
+            from apps.profiles.org import leadership_allows, leadership_for
+            leadership = leadership_for(self.request.user)
+            context['leadership'] = leadership
+            context['can_desktops_view'] = leadership_allows(leadership, "desktops", "view")
+            context['can_desktops_create'] = leadership_allows(leadership, "desktops", "create")
+            context['can_desktops_update'] = leadership_allows(leadership, "desktops", "update")
+            context['can_desktops_delete'] = leadership_allows(leadership, "desktops", "delete")
+            context['can_regions_view'] = leadership_allows(leadership, "regions", "view")
+            context['can_regions_update'] = leadership_allows(leadership, "regions", "update")
+            context['can_users_view'] = leadership_allows(leadership, "users", "view")
+            context['can_users_create'] = leadership_allows(leadership, "users", "create")
+            context['can_users_update'] = leadership_allows(leadership, "users", "update")
+            context['can_users_delete'] = leadership_allows(leadership, "users", "delete")
+            context['can_recordings_view'] = leadership_allows(leadership, "recordings", "view")
+            context['can_reports_view'] = leadership_allows(leadership, "reports", "view")
+            context['can_monitoring_view'] = leadership_allows(leadership, "monitoring", "view")
+
+        return context
+
+
+class LeadershipRequiredMixin(DashboardMixin):
+    """Leadership login only. Superadmin is sent to the full dashboard."""
+
+    # Optional: ("desktops", "view") etc. Checked after login/ownership.
+    leadership_permission = None
+
+    def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return super(LeadershipRequiredMixin, self).dispatch(request, *args, **kwargs)
+        if request.user.groups.filter(name="superadmin").exists():
+            return redirect(reverse("view_dashboards:dashboard"))
+        if not request.user.groups.filter(name="leadership").exists():
+            raise PermissionDenied
+        from apps.profiles.org import leadership_allows, leadership_for
+        self.leadership = leadership_for(request.user)
+        if self.leadership is None or not self.leadership.is_active:
+            logout(request)
+            messages.error(request, "This leadership account is not active.")
+            return redirect(reverse("view_dashboards:login"))
+        perm = self.leadership_permission
+        if perm:
+            module, action = perm
+            if not leadership_allows(self.leadership, module, action):
+                raise PermissionDenied
+        return super(LeadershipRequiredMixin, self).dispatch(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        context = super(LeadershipRequiredMixin, self).get_context_data(**kwargs)
+        from apps.profiles.org import leadership_allows
+        context["is_leadership"] = True
+        context["leadership"] = getattr(self, "leadership", None)
+        leadership = context["leadership"]
+        context["can_desktops_view"] = leadership_allows(leadership, "desktops", "view")
+        context["can_desktops_create"] = leadership_allows(leadership, "desktops", "create")
+        context["can_desktops_update"] = leadership_allows(leadership, "desktops", "update")
+        context["can_desktops_delete"] = leadership_allows(leadership, "desktops", "delete")
+        context["can_regions_view"] = leadership_allows(leadership, "regions", "view")
+        context["can_regions_update"] = leadership_allows(leadership, "regions", "update")
+        context["can_users_view"] = leadership_allows(leadership, "users", "view")
+        context["can_users_create"] = leadership_allows(leadership, "users", "create")
+        context["can_users_update"] = leadership_allows(leadership, "users", "update")
+        context["can_users_delete"] = leadership_allows(leadership, "users", "delete")
+        context["can_recordings_view"] = leadership_allows(leadership, "recordings", "view")
+        context["can_reports_view"] = leadership_allows(leadership, "reports", "view")
+        context["can_monitoring_view"] = leadership_allows(leadership, "monitoring", "view")
+        return context
+
+
+class MonitoringAccessMixin(DashboardMixin):
+    """
+    Superadmin: all desktops.
+    Leadership: only their own desktops, and only when monitoring.view is allowed.
+    """
+
+    def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return super(MonitoringAccessMixin, self).dispatch(request, *args, **kwargs)
+
+        from apps.profiles.org import leadership_allows, leadership_for, monitorable_desktops
+        is_sa = request.user.groups.filter(name="superadmin").exists()
+        is_lead = request.user.groups.filter(name="leadership").exists()
+        if not (is_sa or is_lead):
+            raise PermissionDenied
+        self.leadership = None
+        if is_lead and not is_sa:
+            self.leadership = leadership_for(request.user)
+            if self.leadership is None or not self.leadership.is_active:
+                logout(request)
+                messages.error(request, "This leadership account is not active.")
+                return redirect(reverse("view_dashboards:login"))
+
+            if not leadership_allows(self.leadership, "monitoring", "view"):
+                raise PermissionDenied
+        self.monitor_queryset = monitorable_desktops(request.user)
+
+        return super(MonitoringAccessMixin, self).dispatch(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        context = super(MonitoringAccessMixin, self).get_context_data(**kwargs)
+        from apps.profiles.org import leadership_allows
+        if self.leadership is not None:
+            context["leadership"] = self.leadership
+            context["can_desktops_view"] = leadership_allows(self.leadership, "desktops", "view")
+            context["can_desktops_create"] = leadership_allows(self.leadership, "desktops", "create")
+            context["can_desktops_update"] = leadership_allows(self.leadership, "desktops", "update")
+            context["can_desktops_delete"] = leadership_allows(self.leadership, "desktops", "delete")
+            context["can_regions_view"] = leadership_allows(self.leadership, "regions", "view")
+            context["can_regions_update"] = leadership_allows(self.leadership, "regions", "update")
+            context["can_users_view"] = leadership_allows(self.leadership, "users", "view")
+            context["can_users_create"] = leadership_allows(self.leadership, "users", "create")
+            context["can_users_update"] = leadership_allows(self.leadership, "users", "update")
+            context["can_users_delete"] = leadership_allows(self.leadership, "users", "delete")
+            context["can_recordings_view"] = leadership_allows(self.leadership, "recordings", "view")
+            context["can_reports_view"] = leadership_allows(self.leadership, "reports", "view")
+            context["can_monitoring_view"] = leadership_allows(self.leadership, "monitoring", "view")
 
         return context

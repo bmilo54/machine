@@ -1,0 +1,233 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="referrer" content="same-origin">
+    <title>{{ page_title }}</title>
+    <link rel="stylesheet" href="{% static 'libs/bootstrap-icons/bootstrap-icons.css' %}">
+    <style>
+        html, body {
+            height: 100%;
+            margin: 0;
+            background: #0B130F;
+            color: #fff;
+            font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        }
+        .matrix-shell {
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+        }
+        .matrix-bar {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            height: 44px;
+            padding: 0 0.9rem;
+            background: #072F1F;
+            flex: none;
+        }
+        .matrix-bar-name {
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            font-size: 0.875rem;
+            font-weight: 600;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+        }
+        .matrix-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            height: 30px;
+            padding: 0 0.75rem;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            border-radius: 8px;
+            background: transparent;
+            color: #fff;
+            font-size: 0.8125rem;
+            font-weight: 600;
+            text-decoration: none;
+            cursor: pointer;
+        }
+        .matrix-btn:hover { background: rgba(255, 255, 255, 0.12); }
+        .matrix-grid {
+            flex: 1;
+            min-height: 0;
+            display: grid;
+            gap: 2px;
+            background: #000;
+            padding: 2px;
+        }
+        .matrix-grid.tiles-1 { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+        .matrix-grid.tiles-2 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr; }
+        .matrix-grid.tiles-3,
+        .matrix-grid.tiles-4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+        .matrix-tile {
+            position: relative;
+            min-width: 0;
+            min-height: 0;
+            background: #000;
+            overflow: hidden;
+        }
+        .matrix-tile iframe {
+            display: block;
+            width: 100%;
+            height: 100%;
+            border: 0;
+            background: #000;
+        }
+        .matrix-tile-label {
+            position: absolute;
+            left: 8px;
+            top: 8px;
+            z-index: 2;
+            padding: 0.2rem 0.55rem;
+            border-radius: 6px;
+            background: rgba(7, 47, 31, 0.85);
+            font-size: 0.75rem;
+            font-weight: 600;
+            pointer-events: none;
+        }
+        .matrix-tile-notice {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+            background: #0B130F;
+            color: rgba(255, 255, 255, 0.8);
+            text-align: center;
+            font-size: 0.875rem;
+        }
+        .matrix-tile-notice[hidden] { display: none; }
+        .matrix-spinner {
+            width: 28px;
+            height: 28px;
+            border: 3px solid rgba(255, 255, 255, 0.2);
+            border-top-color: #fff;
+            border-radius: 50%;
+            animation: matrix-spin 0.9s linear infinite;
+            margin: 0 auto 0.75rem;
+        }
+        @keyframes matrix-spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+<div class="matrix-shell">
+    <div class="matrix-bar">
+        <span class="matrix-bar-name">Live monitoring · {{ tile_count }} screen{% if tile_count != 1 %}s{% endif %}</span>
+        <a class="matrix-btn" href="{{ back_url }}"><i class="bi bi-arrow-left"></i> Back</a>
+    </div>
+    {% if sdk_ready %}
+    <div class="matrix-grid tiles-{{ tile_count }}" id="matrix-grid">
+        {% for tile in tiles %}
+        <div class="matrix-tile" data-tile-pk="{{ tile.pk }}">
+            <div class="matrix-tile-label">{{ tile.name }}</div>
+            <iframe id="session-iframe-{{ tile.pk }}" title="Monitor {{ tile.name }}" allow="clipboard-read; clipboard-write; fullscreen; autoplay"></iframe>
+            <div class="matrix-tile-notice" data-tile-loading>
+                <div>
+                    <div class="matrix-spinner" aria-hidden="true"></div>
+                    <div>Opening…</div>
+                </div>
+            </div>
+            <div class="matrix-tile-notice" data-tile-error hidden>Could not open this screen.</div>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="matrix-tile-notice" style="position:relative;flex:1;">
+        Live monitoring is not set up yet. Ask your administrator to install the Wuying Web SDK.
+        <div style="margin-top:1rem;"><a class="matrix-btn" href="{{ back_url }}">Back</a></div>
+    </div>
+    {% endif %}
+</div>
+{% csrf_token %}
+{% if sdk_ready %}
+{{ session_config|json_script:"session-config" }}
+<script src="{% static sdk_script %}"></script>
+<script>
+(function () {
+    var config = JSON.parse(document.getElementById("session-config").textContent);
+    var csrf = document.querySelector("[name='csrfmiddlewaretoken']").value;
+    var sdkPath = "{% static sdk_container %}";
+
+    function fetchCode(url) {
+        return fetch(url, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {"X-CSRFToken": csrf, "Accept": "application/json"}
+        }).then(function (response) {
+            return response.json().then(function (payload) {
+                if (!response.ok || !payload.ticket) {
+                    throw new Error(payload.detail || "Could not open live screen.");
+                }
+                return payload;
+            });
+        });
+    }
+
+    function startTile(tile) {
+        var root = document.querySelector('[data-tile-pk="' + tile.pk + '"]');
+        if (!root) return;
+        var loading = root.querySelector("[data-tile-loading]");
+        var error = root.querySelector("[data-tile-error]");
+        loading.hidden = false;
+        error.hidden = true;
+        fetchCode(tile.codeUrl).then(function (payload) {
+            var session = Wuying.WebSDK.createSession("monitor-" + tile.desktopId + "-" + tile.pk, {
+                openType: "inline",
+                iframeId: "session-iframe-" + tile.pk,
+                sdkPath: sdkPath,
+                resourceType: "local",
+                connectType: "desktop",
+                regionId: tile.regionId,
+                isOverseas: tile.overseas,
+                logDisabled: true,
+                userInfo: {},
+                desktopInfo: {
+                    desktopId: tile.desktopId,
+                    loginRegionId: tile.regionId,
+                    assistanceConfig: {
+                        role: "admin",
+                        ticket: payload.ticket,
+                        taskId: payload.taskId,
+                        coId: payload.coId,
+                        remoteAssistance: "on",
+                        accessKeyId: config.accessKeyId,
+                        accessKeySecret: config.accessKeySecret
+                    }
+                },
+                uiConfig: {
+                    toolbar: {visible: false},
+                    language: "en-US",
+                    reconnectType: "simple",
+                    exitCheck: false,
+                    defaultResolution: "A"
+                }
+            });
+            session.addHandle("onConnected", function () {
+                loading.hidden = true;
+            });
+            session.addHandle("onError", function () {
+                loading.hidden = true;
+                error.hidden = false;
+            });
+            session.start();
+        }).catch(function (err) {
+            loading.hidden = true;
+            error.hidden = false;
+            error.textContent = err.message || "Could not open this screen.";
+        });
+    }
+
+    (config.tiles || []).forEach(startTile);
+})();
+</script>
+{% endif %}
+</body>
+</html>

@@ -18,10 +18,10 @@
         <h2 class="card-title">Work report</h2>
         <div class="d-flex flex-wrap gap-2">
             {% if range_ready and summaries_waiting %}
-            <button class="btn btn-dark btn-sm" type="button" data-summarize>Write the work report</button>
+            <button class="btn btn-success btn-sm" type="button" data-summarize>Write the work report</button>
             {% endif %}
             {% if range_ready and work_notes %}
-            <a class="btn btn-outline-dark btn-sm" href="{% url 'view_dashboards:report_download' %}?from={{ date_from|urlencode }}&amp;to={{ date_to|urlencode }}&amp;report_user={{ report_user|urlencode }}"><i class="bi bi-download" aria-hidden="true"></i> Download report</a>
+            <a class="btn btn-outline-success btn-sm" href="{% url 'view_dashboards:report_download' %}?from={{ date_from|urlencode }}&amp;to={{ date_to|urlencode }}&amp;report_user={{ report_user|urlencode }}"><i class="bi bi-download" aria-hidden="true"></i> Download report</a>
             {% endif %}
         </div>
     </div>
@@ -42,7 +42,7 @@
                 </option>
             {% endfor %}
         </select>
-        <button class="btn btn-dark btn-sm" type="submit">Show</button>
+        <button class="btn btn-success btn-sm" type="submit">Show</button>
     </form>
     {% if range_error %}
     <div class="alert alert-warning">{{ range_error }}</div>

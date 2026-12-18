@@ -41,7 +41,7 @@
     </div>
     <form method="post" action="{% url 'view_dashboards:region_sync' %}">
         {% csrf_token %}
-        <button class="btn btn-outline-dark btn-sm" type="submit">Reload from Alibaba</button>
+        <button class="btn btn-warning btn-sm" type="submit">Reload from Alibaba</button>
     </form>
 </div>
 
@@ -116,8 +116,8 @@
         {% endfor %}
     </ul>
     <div class="d-flex gap-2 mt-3">
-        <button class="btn btn-dark" type="submit">Save regions</button>
-        <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
+        <button class="btn btn-success" type="submit">Save regions</button>
+        <a class="btn btn-danger" href="{{ cancel_url }}">Cancel</a>
     </div>
 </form>
 {% endblock content %}

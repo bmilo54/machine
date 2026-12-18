@@ -1,0 +1,66 @@
+{% extends "view_dashboards/base.html" %}
+{% load dashboard_time %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Activity</h1>
+        <p class="page-subtitle">Actions on your computers, and actions by you and your workers. A deleted desktop stays in this list.</p>
+    </div>
+</div>
+
+<div class="table-card-custom">
+    <div class="table-responsive">
+        <table class="table-custom">
+            <thead>
+                <tr>
+                    <th>When</th>
+                    <th>Actor</th>
+                    <th>Action</th>
+                    <th>Subject</th>
+                    <th>Change</th>
+                    <th>Details</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for log in activity_logs %}
+                <tr>
+                    <td>{{ log.created|dash_datetime }}</td>
+                    <td>{{ log.actor|default:"-" }}</td>
+                    <td>{{ log.get_action_display|default:"-" }}</td>
+                    <td>
+                        {% if log.owned_desktop %}
+                            <a href="{% url 'view_dashboards:lead_desktop_detail' log.virtual_machine_id %}">{{ log.subject }}</a>
+                        {% else %}
+                            {{ log.subject }}
+                        {% endif %}
+                        {% if log.cloud_id %}<div class="table-user-sub">{{ log.cloud_id }}</div>{% endif %}
+                    </td>
+                    <td>{% if log.old_value or log.new_value %}{{ log.old_value|default:"-" }} → {{ log.new_value|default:"-" }}{% else %}-{% endif %}</td>
+                    <td>{{ log.details|default:"-"|truncatechars:80 }}</td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="6" class="text-muted-green">No activity yet.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if is_paginated %}
+    <nav class="d-flex justify-content-between align-items-center p-3" aria-label="Activity pages">
+        {% if page_obj.has_previous %}
+            <a class="btn-table-action" href="?page={{ page_obj.previous_page_number }}">Previous</a>
+        {% else %}
+            <span></span>
+        {% endif %}
+        <span class="text-muted-green">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}
+            <a class="btn-table-action" href="?page={{ page_obj.next_page_number }}">Next</a>
+        {% else %}
+            <span></span>
+        {% endif %}
+    </nav>
+    {% endif %}
+</div>
+{% endblock content %}

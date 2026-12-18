@@ -799,6 +799,94 @@ def sync_region(region):
     return len(seen)
 
 
+def create_simple_office_site(region, name, cidr_block="", vpc_type="standard", enable_internet=True):
+    """
+    Create a convenience (SIMPLE) office network in Alibaba, then sync it locally.
+    Returns the OfficeNetwork row.
+    """
+    if region is None or not region.enabled:
+        raise AlibabaApiError("Turn on the region first, then create an office network there.")
+    name = (name or "").strip()
+    if len(name) < 2 or len(name) > 255:
+        raise AlibabaApiError("Office network name must be 2 to 255 characters.")
+    vpc_type = (vpc_type or "standard").strip().lower()
+    if vpc_type not in ("standard", "basic"):
+        vpc_type = "standard"
+    extra = {
+        "OfficeSiteName": name,
+        "DesktopAccessType": "Internet",
+        "EnableAdminAccess": "true",
+        "EnableInternetAccess": "true" if enable_internet else "false",
+        "VpcType": vpc_type,
+        "AccountType": "SIMPLE",
+    }
+    cidr_block = (cidr_block or "").strip()
+    if vpc_type == "standard":
+        if not cidr_block:
+            raise AlibabaApiError("Advanced office networks need a CIDR block.")
+        extra["CidrBlock"] = cidr_block
+    elif cidr_block:
+        extra["CidrBlock"] = cidr_block
+    with in_region(region.region_id):
+        payload = call_ecd("CreateSimpleOfficeSite", extra)
+    office_site_id = (payload.get("OfficeSiteId") or "").strip()
+    if not office_site_id:
+        raise AlibabaApiError("Alibaba did not return an office network ID.")
+    try:
+        sync_region(region)
+    except AlibabaApiError:
+        pass
+    network = OfficeNetwork.objects.filter(directory_id=office_site_id).first()
+    if network is None:
+        network = OfficeNetwork.objects.create(
+            region=region,
+            directory_id=office_site_id,
+            name=name,
+            status="REGISTERING",
+        )
+    else:
+        if name and network.name != name:
+            network.name = name
+            network.save(update_fields=["name", "modified"])
+    return network
+
+
+def migrate_desktop_to_network(vm, target_network):
+    """Move one cloud desktop to another office network (MigrateDesktops)."""
+    if vm is None or not vm.vm_id:
+        raise AlibabaApiError("This desktop has no Alibaba desktop ID yet.")
+    if target_network is None or not target_network.directory_id:
+        raise AlibabaApiError("Pick a target office network.")
+    if (vm.directory_id or "") == target_network.directory_id:
+        return vm
+    try:
+        refresh_desktop(vm)
+    except AlibabaApiError:
+        pass
+    if vm.status not in ("Stopped", "Running"):
+        raise AlibabaApiError(
+            "This computer is {}. Wait until it is Stopped or Running, then move it.".format(
+                vm.get_status_display() if hasattr(vm, "get_status_display") else vm.status
+            )
+        )
+    with in_region(vm.region or target_network.region.region_id):
+        call_ecd(
+            "MigrateDesktops",
+            {
+                "TargetOfficeSiteId": target_network.directory_id,
+                "DesktopId.1": vm.vm_id,
+            },
+        )
+    vm.directory_id = target_network.directory_id
+    vm.region = target_network.region.region_id
+    vm.save(update_fields=["directory_id", "region", "modified"])
+    try:
+        refresh_desktop(vm)
+    except AlibabaApiError:
+        pass
+    return vm
+
+
 def desktop_policy_name(region_id=None):
     region_id = region_id or current_region()
     policy_id = desktop_policy_id(region_id)
@@ -978,8 +1066,8 @@ def set_office_bandwidth(network, mode, mbps, charge):
     network = network_or_default(network)
     if mode == "premium":
         peak = int(mbps or 0)
-        if peak < 2 or peak > 200:
-            raise AlibabaApiError("Premium bandwidth must be 2 to 200 Mbps.")
+        if peak < 2 or peak > 1000:
+            raise AlibabaApiError("Premium bandwidth must be 2 to 1000 Mbps.")
         if charge not in ("PayByTraffic", "PayByBandwidth"):
             charge = "PayByTraffic"
     else:
@@ -1553,6 +1641,9 @@ def apply_desktop(desktop):
         vm.user = profile.user
 
     vm.save()
+    if not vm.leadership_id:
+        from apps.profiles.org import ensure_vm_leadership
+        ensure_vm_leadership(vm)
     return vm
 
 
@@ -1586,11 +1677,15 @@ def can_operate(user, vm):
 
 
 def client_ip(request):
+    if request is None:
+        return None
     return request.META.get("REMOTE_ADDR") or None
 
 
 def write_log(request, vm, action, details="", old_value="", new_value="", desktop_name="", cloud_id="", region=""):
-    user = request.user if getattr(request.user, "is_authenticated", False) else None
+    user = None
+    if request is not None and getattr(getattr(request, "user", None), "is_authenticated", False):
+        user = request.user
     if vm is not None:
         desktop_name = desktop_name or (vm.name or "")
         cloud_id = cloud_id or (vm.vm_id or "")
@@ -1620,13 +1715,80 @@ def operate_desktop(request, vm, action, ecd_action, next_status, time_field):
         write_log(request, vm, "API Error", f"{exc.code}: {exc}")
         raise
     vm.status = next_status
+    update_fields = ["status", time_field, "modified"]
     if time_field == "last_start_time":
         vm.last_start_time = datetime.now(timezone.utc)
+        if vm.scheduled_stop_at:
+            vm.scheduled_stop_at = None
+            update_fields.append("scheduled_stop_at")
     elif time_field == "last_stop_time":
         vm.last_stop_time = datetime.now(timezone.utc)
-    vm.save(update_fields=["status", time_field, "modified"])
+        if vm.scheduled_stop_at:
+            vm.scheduled_stop_at = None
+            update_fields.append("scheduled_stop_at")
+    vm.save(update_fields=update_fields)
     write_log(request, vm, action, "{} requested.".format(action))
     return vm
+
+
+SCHEDULED_STOP_DELAY = timedelta(minutes=5)
+
+
+def schedule_desktop_stop(vm, when=None):
+    """Mark a running computer to stop after the delay. Returns the due time."""
+    if not vm.vm_id:
+        raise AlibabaApiError("This desktop has no Alibaba desktop ID yet.")
+    due = when or (datetime.now(timezone.utc) + SCHEDULED_STOP_DELAY)
+    vm.scheduled_stop_at = due
+    vm.save(update_fields=["scheduled_stop_at", "modified"])
+    return due
+
+
+def cancel_scheduled_desktop_stop(vm):
+    if not vm.scheduled_stop_at:
+        return False
+    vm.scheduled_stop_at = None
+    vm.save(update_fields=["scheduled_stop_at", "modified"])
+    return True
+
+
+def apply_due_scheduled_stops(limit=20):
+    """Stop computers whose force-stop timer has finished. Safe to call often."""
+    now = datetime.now(timezone.utc)
+    due = list(
+        VirtualMachine.objects.filter(
+            scheduled_stop_at__isnull=False,
+            scheduled_stop_at__lte=now,
+        ).exclude(vm_id="").exclude(vm_id__isnull=True).order_by("scheduled_stop_at")[:limit]
+    )
+    stopped = 0
+    skipped = 0
+    errors = []
+    for vm in due:
+        try:
+            refresh_desktop(vm)
+        except AlibabaApiError:
+            pass
+        if vm.status == "Stopped":
+            vm.scheduled_stop_at = None
+            vm.save(update_fields=["scheduled_stop_at", "modified"])
+            skipped += 1
+            continue
+        if vm.status in ("Upgrading", "Updating", "Stopping"):
+            skipped += 1
+            continue
+        try:
+            operate_desktop(None, vm, "Stop", "StopDesktops", "Stopping", "last_stop_time")
+            stopped += 1
+        except AlibabaApiError as exc:
+            if "not running" in str(exc).lower():
+                vm.status = "Stopped"
+                vm.scheduled_stop_at = None
+                vm.save(update_fields=["status", "scheduled_stop_at", "modified"])
+                skipped += 1
+            else:
+                errors.append("{}: {}".format(vm.name or vm.vm_id, exc))
+    return {"stopped": stopped, "skipped": skipped, "errors": errors}
 
 
 def connection_ticket(vm, client_type=""):
@@ -1668,6 +1830,130 @@ def connection_ticket(vm, client_type=""):
 def desktop_auth_code(vm):
     """Browser connection ticket. It lasts 10 minutes and is fetched again for each open."""
     return connection_ticket(vm, client_type="html5")
+
+
+def owner_ali_uid():
+    """Alibaba Cloud account ID that owns the desktops (OwnerAliUid for monitoring)."""
+    cached = cache.get("alibaba-owner-ali-uid")
+    if cached:
+        try:
+            return int(cached)
+        except (TypeError, ValueError):
+            pass
+    override = str(getattr(settings, "OWNER_ALI_UID", "") or "").strip()
+    if override:
+        uid = int(override)
+        cache.set("alibaba-owner-ali-uid", uid, 24 * 60 * 60)
+        return uid
+    payload = call_alibaba(
+        "sts",
+        "2015-04-01",
+        "GetCallerIdentity",
+        host="sts.aliyuncs.com",
+        region=REGION_ID or "ap-southeast-1",
+    )
+    account_id = str(payload.get("AccountId") or "").strip()
+    if not account_id:
+        raise AlibabaApiError("Could not read the Alibaba Cloud account ID for monitoring.")
+    uid = int(account_id)
+    cache.set("alibaba-owner-ali-uid", uid, 24 * 60 * 60)
+    return uid
+
+
+def desktop_end_user_id(vm):
+    if not vm.user_id:
+        return ""
+    profile = Profile.objects.filter(user_id=vm.user_id).first()
+    if profile and profile.eds_end_user_id:
+        return profile.eds_end_user_id
+    return ""
+
+
+def apply_coordination_for_monitoring(vm):
+    """Ask Alibaba to start admin monitoring on one running desktop. Returns CoId."""
+    if not vm.vm_id:
+        raise AlibabaApiError("This desktop has no Alibaba desktop ID yet.")
+    if vm.status != "Running":
+        raise AlibabaApiError("The desktop must be Running before monitoring can start.")
+    end_user_id = desktop_end_user_id(vm)
+    if not end_user_id:
+        raise AlibabaApiError(
+            "This desktop has no Wuying user assigned. Assign a user before monitoring."
+        )
+    region = vm.region or current_region()
+    base = {
+        "Uuid": uuid.uuid4().hex.upper(),
+        "CoordinatePolicyType": "FULL_CONTROL",
+        "ResourceCandidates.1.ResourceType": "CLOUD_DESKTOP",
+        "ResourceCandidates.1.ResourceRegionId": region,
+        "ResourceCandidates.1.OwnerEndUserId": end_user_id,
+        "ResourceCandidates.1.ResourceId": vm.vm_id,
+        "ResourceCandidates.1.ResourceName": (vm.name or vm.vm_id)[:64],
+        "ResourceCandidates.1.OwnerAliUid": owner_ali_uid(),
+    }
+    # Prefer force so monitoring does not wait on the end user to accept.
+    payload = None
+    last_error = None
+    for initiator in ("ADMIN_INITIATE_FORCE", "ADMIN_INITIATE"):
+        extra = dict(base)
+        extra["InitiatorType"] = initiator
+        try:
+            with in_region(region):
+                payload = call_ecd("ApplyCoordinationForMonitoring", extra)
+            break
+        except AlibabaApiError as exc:
+            last_error = exc
+            code = (exc.code or "").lower()
+            message = str(exc).lower()
+            if "initiator" in message or "invalid" in code or "invalidparameter" in code:
+                continue
+            raise
+    if payload is None:
+        raise last_error or AlibabaApiError("Could not start monitoring on Alibaba.")
+    flows = listed(payload, "CoordinateFlowModels", "CoordinateFlowModel")
+    if not flows:
+        raise AlibabaApiError("Alibaba did not return a monitoring session for this desktop.")
+    co_id = (flows[0].get("CoId") or "").strip()
+    if not co_id:
+        raise AlibabaApiError("Alibaba did not return a monitoring session ID.")
+    return {
+        "co_id": co_id,
+        "coordinate_ticket": (flows[0].get("CoordinateTicket") or "").strip(),
+        "status": (flows[0].get("CoordinateStatus") or "").strip(),
+    }
+
+
+def monitor_ticket(vm):
+    """
+    Start admin monitoring and return Web SDK assistance credentials.
+    Keys: ticket, task_id, co_id.
+    """
+    flow = apply_coordination_for_monitoring(vm)
+    co_id = flow["co_id"]
+    task_id = ""
+    # Same polling pattern as GetConnectionTicket; status names differ by API.
+    for _ in range(30):
+        params = {
+            "CoId": co_id,
+            "UserType": "TENANT_ADMIN",
+        }
+        if task_id:
+            params["TaskId"] = task_id
+        with in_region(vm.region):
+            payload = call_ecd("GetCoordinateTicket", params)
+        status = (payload.get("TaskStatus") or "").strip()
+        ticket = (payload.get("Ticket") or "").strip()
+        task_id = (payload.get("TaskId") or task_id or "").strip()
+        if status.upper() == "FINISHED" and ticket:
+            return {
+                "ticket": ticket,
+                "task_id": task_id,
+                "co_id": (payload.get("CoId") or co_id).strip(),
+            }
+        if status.upper() == "FAILED":
+            raise AlibabaApiError(payload.get("Message") or "Failed to get a monitoring ticket.")
+        time.sleep(0.3)
+    raise AlibabaApiError("The monitoring ticket is still being prepared. Try again in a moment.")
 
 
 def run_desktop_action(request, pk, action, ecd_action, next_status, time_field):

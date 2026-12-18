@@ -95,7 +95,16 @@ class VirtualMachine(TimeStampedModel):
     """
     核心表：对应阿里云上的无影云桌面实例。
     直接与 User 表建立外键关系，一台桌面同一时间只归属一个用户。
+    leadership 表示这台电脑归哪个领导账号管理（Company → Leadership）。
     """
+    leadership = models.ForeignKey(
+        "profiles.Leadership",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="virtual_machines",
+        help_text="Which leadership account owns this computer.",
+    )
     user = models.ForeignKey(
         User,
         on_delete=models.SET_NULL,
@@ -124,6 +133,11 @@ class VirtualMachine(TimeStampedModel):
 
     last_start_time = models.DateTimeField(null=True, blank=True)
     last_stop_time = models.DateTimeField(null=True, blank=True)
+    scheduled_stop_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="When set, the dashboard stops this computer at that time (force-stop delay).",
+    )
 
     def __str__(self):
         return f"{self.name} ({self.vm_id})"

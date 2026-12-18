@@ -1,0 +1,627 @@
+{% extends "view_dashboards/base.html" %}
+
+{% block extra_css %}
+<style>
+    .network-switcher {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-bottom: 1.25rem;
+    }
+    .network-switcher-link {
+        display: inline-flex;
+        flex-direction: column;
+        gap: 0.1rem;
+        min-width: 8.5rem;
+        padding: 0.55rem 0.85rem;
+        border: 1px solid rgba(7, 47, 31, 0.18);
+        border-radius: 10px;
+        background: #fff;
+        color: #0B130F;
+        text-decoration: none;
+        line-height: 1.2;
+    }
+    .network-switcher-link:hover {
+        border-color: #072F1F;
+        background: #F7FAF8;
+        color: #0B130F;
+    }
+    .network-switcher-link.is-active {
+        border-color: #072F1F;
+        background: #072F1F;
+        color: #fff;
+    }
+    .network-switcher-name {
+        font-size: 0.875rem;
+        font-weight: 600;
+    }
+    .network-switcher-meta {
+        font-size: 0.75rem;
+        opacity: 0.72;
+    }
+    .network-summary {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.75rem;
+        margin-bottom: 1.5rem;
+    }
+    @media (max-width: 767.98px) {
+        .network-summary {
+            grid-template-columns: 1fr;
+        }
+    }
+    .network-summary-item {
+        padding: 0.9rem 1rem;
+        border: 1px solid #DCFCE7;
+        border-radius: 12px;
+        background: #F7FAF8;
+    }
+    .network-summary-label {
+        display: block;
+        margin-bottom: 0.2rem;
+        font-size: 0.75rem;
+        color: var(--text-muted-green);
+    }
+    .network-summary-value {
+        font-size: 0.95rem;
+        font-weight: 600;
+        color: #0B130F;
+    }
+    .network-panel {
+        border: 1px solid rgba(7, 47, 31, 0.12);
+        border-radius: 14px;
+        background: #fff;
+        overflow: hidden;
+    }
+    .network-panel + .network-panel {
+        margin-top: 1.25rem;
+    }
+    .network-panel-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding: 0.95rem 1.1rem;
+        border-bottom: 1px solid rgba(7, 47, 31, 0.08);
+    }
+    .network-panel-title {
+        margin: 0;
+        font-size: 1rem;
+        font-weight: 650;
+    }
+    .network-panel-body {
+        padding: 1.1rem;
+    }
+    .network-panel-note {
+        margin: 0 0 1rem;
+        font-size: 0.8125rem;
+        color: var(--text-muted-green);
+    }
+    .network-move-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: end;
+        gap: 0.75rem;
+        padding: 0.95rem 1.1rem;
+        border-top: 1px solid rgba(7, 47, 31, 0.08);
+        background: #F7FAF8;
+    }
+    .network-move-field {
+        flex: 1 1 14rem;
+        min-width: 12rem;
+    }
+    .network-move-field label {
+        display: block;
+        margin-bottom: 0.35rem;
+        font-size: 0.8125rem;
+        font-weight: 600;
+    }
+    .network-move-field select {
+        width: 100%;
+    }
+    .network-empty {
+        padding: 1.75rem 1rem;
+        text-align: center;
+        color: var(--text-muted-green);
+        font-size: 0.875rem;
+    }
+    .bandwidth-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+    }
+    .bandwidth-field label {
+        display: block;
+        margin-bottom: 0.45rem;
+        font-size: 0.8125rem;
+        font-weight: 600;
+        color: #0B130F;
+    }
+    .bandwidth-mode {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.5rem;
+    }
+    .bandwidth-mode input {
+        position: absolute;
+        opacity: 0;
+        pointer-events: none;
+    }
+    .bandwidth-mode label {
+        margin: 0;
+        padding: 0.7rem 0.75rem;
+        border: 1px solid rgba(7, 47, 31, 0.16);
+        border-radius: 10px;
+        background: #fff;
+        text-align: center;
+        font-size: 0.875rem;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    .bandwidth-mode input:checked + label {
+        border-color: #072F1F;
+        background: #072F1F;
+        color: #fff;
+    }
+    .bandwidth-mode input:focus-visible + label {
+        outline: 2px solid #072F1F;
+        outline-offset: 2px;
+    }
+    .bandwidth-extras {
+        display: grid;
+        gap: 0.85rem;
+        padding: 0.9rem;
+        border: 1px solid #DCFCE7;
+        border-radius: 12px;
+        background: #F7FAF8;
+    }
+    .bandwidth-extras.is-idle {
+        opacity: 0.55;
+    }
+    .bandwidth-peak {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 0.5rem;
+        align-items: center;
+    }
+    .bandwidth-peak-unit {
+        font-size: 0.8125rem;
+        font-weight: 600;
+        color: var(--text-muted-green);
+    }
+    .bandwidth-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        padding-top: 0.25rem;
+    }
+    .bandwidth-explain {
+        margin: 0 0 1rem;
+        padding: 0.85rem 0.95rem;
+        border: 1px solid #DCFCE7;
+        border-radius: 12px;
+        background: #F7FAF8;
+    }
+    .bandwidth-explain-title {
+        margin: 0 0 0.45rem;
+        font-size: 0.8125rem;
+        font-weight: 650;
+        color: #0B130F;
+    }
+    .bandwidth-explain ul {
+        margin: 0;
+        padding-left: 1.1rem;
+    }
+    .bandwidth-explain li {
+        font-size: 0.8125rem;
+        color: var(--text-muted-green);
+        line-height: 1.45;
+    }
+    .bandwidth-explain li + li {
+        margin-top: 0.35rem;
+    }
+    .bandwidth-field-label {
+        display: flex;
+        align-items: center;
+        gap: 0.35rem;
+        margin-bottom: 0.45rem;
+    }
+    .bandwidth-field-label > span,
+    .bandwidth-field-label > label {
+        margin: 0;
+        font-size: 0.8125rem;
+        font-weight: 600;
+        color: #0B130F;
+    }
+    .field-info {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 1.1rem;
+        height: 1.1rem;
+        color: var(--text-muted-green);
+        cursor: help;
+    }
+    .field-info:hover,
+    .field-info:focus {
+        color: #072F1F;
+        outline: none;
+    }
+    .field-tip {
+        position: absolute;
+        left: 50%;
+        bottom: calc(100% + 0.45rem);
+        z-index: 20;
+        display: none;
+        width: min(18rem, 70vw);
+        padding: 0.75rem 0.85rem;
+        border-radius: 10px;
+        background: #0B130F;
+        color: #fff;
+        font-size: 0.75rem;
+        font-weight: 400;
+        line-height: 1.4;
+        transform: translateX(-50%);
+        box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
+    }
+    .field-tip::before {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: 100%;
+        border: 6px solid transparent;
+        border-top-color: #0B130F;
+        transform: translateX(-50%);
+    }
+    .field-info:hover .field-tip,
+    .field-info:focus .field-tip {
+        display: block;
+    }
+    .field-tip ul {
+        margin: 0;
+        padding-left: 1rem;
+    }
+    .field-tip li + li {
+        margin-top: 0.4rem;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <a class="text-muted-green small d-inline-flex align-items-center gap-1 mb-2" href="{% url 'view_dashboards:office_network' %}">
+            <i class="bi bi-arrow-left" aria-hidden="true"></i> All office networks
+        </a>
+        <h1 class="page-title">{{ page_title }}</h1>
+        <p class="page-subtitle">{{ page_subtitle }}</p>
+    </div>
+</div>
+
+{% if network_choices|length > 1 %}
+<nav class="network-switcher" aria-label="Switch office network">
+    {% for choice in network_choices %}
+    <a class="network-switcher-link{% if choice.active %} is-active{% endif %}" href="{{ choice.url }}"{% if choice.active %} aria-current="page"{% endif %}>
+        <span class="network-switcher-name">{{ choice.label }}</span>
+        <span class="network-switcher-meta">{{ choice.region }}</span>
+    </a>
+    {% endfor %}
+</nav>
+{% endif %}
+
+{% if network_info %}
+<div class="network-summary" aria-label="Network summary">
+    <div class="network-summary-item">
+        <span class="network-summary-label">Bandwidth plan</span>
+        <div class="network-summary-value">{{ network_info.label }}</div>
+    </div>
+    <div class="network-summary-item">
+        <span class="network-summary-label">Computers on this plan</span>
+        <div class="network-summary-value">{{ network_info.computers }}</div>
+    </div>
+    <div class="network-summary-item">
+        <span class="network-summary-label">Region</span>
+        <div class="network-summary-value">{{ network_info.region }}</div>
+    </div>
+</div>
+{% endif %}
+
+{% if update_progress %}
+<div class="update-progress mb-4" data-update-poll="{{ update_progress.poll_url }}" data-poll-mode="{{ update_progress.poll_mode }}" data-poll-id="{{ update_progress.poll_id|default:'' }}">
+    <div class="d-flex justify-content-between align-items-center gap-3">
+        <strong>{{ update_progress.title }}</strong>
+        <span data-update-label>{{ update_progress.label }}</span>
+    </div>
+    <div class="progress mt-2" style="height: 8px;">
+        <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" style="width: 100%; background-color: #072F1F;"></div>
+    </div>
+    <p class="form-text mb-0 mt-2">{{ update_progress.detail }}</p>
+</div>
+{% endif %}
+
+<div class="row g-4">
+    <div class="col-xl-5">
+        <form method="post" class="network-panel" novalidate{% if form_locked %} data-locked="1"{% endif %}>
+            {% csrf_token %}
+            <input type="hidden" name="form_name" value="bandwidth">
+            <div class="network-panel-head">
+                <h2 class="network-panel-title">Bandwidth</h2>
+            </div>
+            <div class="network-panel-body">
+                <div class="bandwidth-explain">
+                    <p class="bandwidth-explain-title">How bandwidth works</p>
+                    <ul>
+                        <li><strong>Internet.</strong> Computers reach the internet through this office network’s premium plan. No premium means no internet.</li>
+                        <li><strong>Shared peak.</strong> One plan for every computer here. Two busy computers split the peak.{% if network_info.premium %} At {{ network_info.peak }} Mbps, that is about {{ network_info.half|floatformat:"-1" }} Mbps each.{% endif %}</li>
+                        <li><strong>Billing.</strong> After Premium is on, choose pay by data transfer or pay by bandwidth. Choosing No premium removes the plan.</li>
+                    </ul>
+                </div>
+                {% if form.non_field_errors %}
+                    <div class="alert alert-danger">{{ form.non_field_errors }}</div>
+                {% endif %}
+                <fieldset class="bandwidth-stack border-0 p-0 m-0"{% if form_locked %} disabled{% endif %}
+                          data-bandwidth-form
+                          data-default-peak="10"
+                          data-default-charge="PayByTraffic">
+                    <div class="bandwidth-field">
+                        <div class="bandwidth-field-label">
+                            <span>Plan</span>
+                            {% if form.bandwidth_mode.field.guide %}
+                            <span class="field-info" tabindex="0" aria-label="About bandwidth plan">
+                                <i class="bi bi-info-circle" aria-hidden="true"></i>
+                                <span class="field-tip" role="tooltip">
+                                    <ul>
+                                        {% for item in form.bandwidth_mode.field.guide %}
+                                        <li><strong>{{ item.title }}</strong> {{ item.text }}</li>
+                                        {% endfor %}
+                                    </ul>
+                                </span>
+                            </span>
+                            {% endif %}
+                        </div>
+                        <div class="bandwidth-mode">
+                            {% with mode_value=form.bandwidth_mode.value|default:"basic" %}
+                            {% for value, label in form.bandwidth_mode.field.choices %}
+                            <div>
+                                <input type="radio"
+                                       name="{{ form.bandwidth_mode.html_name }}"
+                                       id="id_bandwidth_mode_{{ forloop.counter0 }}"
+                                       value="{{ value }}"
+                                       {% if mode_value == value %}checked{% endif %}>
+                                <label for="id_bandwidth_mode_{{ forloop.counter0 }}">{{ label }}</label>
+                            </div>
+                            {% endfor %}
+                            {% endwith %}
+                        </div>
+                        {% if form.bandwidth_mode.errors %}
+                        <div class="invalid-feedback d-block">{{ form.bandwidth_mode.errors.0 }}</div>
+                        {% endif %}
+                    </div>
+
+                    <div class="bandwidth-extras{% if form.bandwidth_mode.value != 'premium' %} is-idle{% endif %}" data-bandwidth-extras>
+                        <div class="bandwidth-field">
+                            <div class="bandwidth-field-label">
+                                <label for="{{ form.bandwidth_mbps.id_for_label }}">{{ form.bandwidth_mbps.label }}</label>
+                            </div>
+                            <div class="bandwidth-peak">
+                                {{ form.bandwidth_mbps }}
+                                <span class="bandwidth-peak-unit">Mbps</span>
+                            </div>
+                            <div class="form-text small mb-0">Total shared peak for all computers on this network. Range 2–1000 Mbps.</div>
+                            {% if form.bandwidth_mbps.errors %}
+                            <div class="invalid-feedback d-block">{{ form.bandwidth_mbps.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+                        <div class="bandwidth-field">
+                            <div class="bandwidth-field-label">
+                                <label for="{{ form.internet_charge_type.id_for_label }}">{{ form.internet_charge_type.label }}</label>
+                                {% if form.internet_charge_type.field.guide %}
+                                <span class="field-info" tabindex="0" aria-label="About bandwidth billing">
+                                    <i class="bi bi-info-circle" aria-hidden="true"></i>
+                                    <span class="field-tip" role="tooltip">
+                                        <ul>
+                                            {% for item in form.internet_charge_type.field.guide %}
+                                            <li><strong>{{ item.title }}</strong> {{ item.text }}</li>
+                                            {% endfor %}
+                                        </ul>
+                                    </span>
+                                </span>
+                                {% endif %}
+                            </div>
+                            {{ form.internet_charge_type }}
+                            <div class="form-text small mb-0">Changing billing replaces the current premium plan.</div>
+                            {% if form.internet_charge_type.errors %}
+                            <div class="invalid-feedback d-block">{{ form.internet_charge_type.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </fieldset>
+                <div class="bandwidth-actions">
+                    <button class="btn btn-success" type="submit"{% if form_locked %} disabled{% endif %}>{{ submit_label|default:"Save bandwidth" }}</button>
+                    <a class="btn btn-danger" href="{% url 'view_dashboards:office_network' %}">Back to list</a>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <div class="col-xl-7">
+        {% if can_migrate %}<form method="post" class="network-panel" novalidate>{% csrf_token %}<input type="hidden" name="form_name" value="migrate">{% else %}<div class="network-panel">{% endif %}
+            <div class="network-panel-head">
+                <h2 class="network-panel-title">Computers</h2>
+                <span class="small text-muted-green">{{ network_desktops|length }} on this network</span>
+            </div>
+
+            {% if can_migrate and migrate_form.non_field_errors %}
+            <div class="px-3 pt-3">
+                <div class="alert alert-danger mb-0">{{ migrate_form.non_field_errors }}</div>
+            </div>
+            {% endif %}
+            {% if can_migrate and migrate_form.desktops.errors %}
+            <div class="px-3 pt-3">
+                <div class="alert alert-danger mb-0">{{ migrate_form.desktops.errors.0 }}</div>
+            </div>
+            {% endif %}
+
+            <div class="table-responsive">
+                <table class="table-custom mb-0">
+                    <thead>
+                        <tr>
+                            {% if can_migrate %}
+                            <th style="width: 2.5rem;">
+                                <input class="form-check-input" type="checkbox" data-network-select-all aria-label="Select all computers">
+                            </th>
+                            {% endif %}
+                            <th>Name</th>
+                            <th>User</th>
+                            <th>Status</th>
+                            <th class="text-end"></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for desktop in network_desktops %}
+                        <tr>
+                            {% if can_migrate %}
+                            <td>
+                                <input class="form-check-input" type="checkbox" name="desktops" value="{{ desktop.pk }}"
+                                       data-network-select
+                                       aria-label="Select {{ desktop.name|default:'computer' }}"
+                                       {% if desktop.pk|stringformat:"s" in migrate_selected_ids %}checked{% endif %}>
+                            </td>
+                            {% endif %}
+                            <td>
+                                <div class="table-user-name">{{ desktop.name|default:"Untitled" }}</div>
+                                <div class="table-user-sub">{{ desktop.vm_id }}</div>
+                            </td>
+                            <td>{{ desktop.user|default:"-" }}</td>
+                            <td>
+                                <span class="badge-table {% if desktop.status == 'Running' %}success{% elif desktop.status == 'Error' %}failed{% else %}pending{% endif %}">
+                                    {{ desktop.get_status_display }}
+                                </span>
+                            </td>
+                            <td class="text-end">
+                                <a class="btn btn-success btn-sm" href="{% url 'view_dashboards:desktop_detail' desktop.pk %}">Open</a>
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="{% if can_migrate %}5{% else %}4{% endif %}">
+                                <div class="network-empty">
+                                    No computers here yet. Choose this network when creating a VM, or move computers from another network.
+                                </div>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            {% if can_migrate %}
+            <div class="network-move-bar">
+                <div class="network-move-field">
+                    <label for="{{ migrate_form.target_network.id_for_label }}">Move selected to</label>
+                    {{ migrate_form.target_network }}
+                    {% if migrate_form.target_network.errors %}
+                    <div class="invalid-feedback d-block">{{ migrate_form.target_network.errors.0 }}</div>
+                    {% endif %}
+                </div>
+                <button class="btn btn-warning" type="submit" data-network-move disabled>Move selected</button>
+            </div>
+            {% elif network_desktops %}
+            <div class="network-panel-body border-top">
+                <p class="network-panel-note mb-0">Create another office network to move computers between plans.</p>
+            </div>
+            {% endif %}
+        {% if can_migrate %}</form>{% else %}</div>{% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    var root = document.querySelector("[data-bandwidth-form]");
+    var peak = document.getElementById("id_bandwidth_mbps");
+    var charge = document.getElementById("id_internet_charge_type");
+    var extras = document.querySelector("[data-bandwidth-extras]");
+    if (!root || !peak || !charge || !extras) return;
+    var modes = Array.prototype.slice.call(root.querySelectorAll('input[name="bandwidth_mode"]'));
+    var savedPeak = peak.value;
+    var savedCharge = charge.value;
+    var defaultPeak = root.getAttribute("data-default-peak") || "10";
+    var defaultCharge = root.getAttribute("data-default-charge") || "PayByTraffic";
+
+    function currentMode() {
+        var checked = modes.filter(function (input) { return input.checked; })[0];
+        return checked ? checked.value : "basic";
+    }
+
+    function applyMode() {
+        var basic = currentMode() !== "premium";
+        if (basic) {
+            peak.value = defaultPeak;
+            charge.value = defaultCharge;
+        } else {
+            peak.value = savedPeak;
+            charge.value = savedCharge;
+        }
+        peak.disabled = basic;
+        charge.disabled = basic;
+        extras.classList.toggle("is-idle", basic);
+    }
+
+    peak.addEventListener("input", function () {
+        if (currentMode() === "premium") savedPeak = peak.value;
+    });
+    charge.addEventListener("change", function () {
+        if (currentMode() === "premium") savedCharge = charge.value;
+    });
+    modes.forEach(function (input) {
+        input.addEventListener("change", function () {
+            if (currentMode() !== "premium") {
+                savedPeak = peak.value;
+                savedCharge = charge.value;
+            }
+            applyMode();
+        });
+    });
+    var form = root.closest("form");
+    if (form && !form.hasAttribute("data-locked")) {
+        form.addEventListener("submit", function () {
+            peak.disabled = false;
+            charge.disabled = false;
+        });
+        applyMode();
+    }
+})();
+</script>
+{% if can_migrate %}
+<script>
+(function () {
+    var boxes = Array.prototype.slice.call(document.querySelectorAll("[data-network-select]"));
+    var all = document.querySelector("[data-network-select-all]");
+    var moveBtn = document.querySelector("[data-network-move]");
+    var target = document.getElementById("{{ migrate_form.target_network.id_for_label }}");
+    if (target) {
+        target.classList.add("form-select");
+    }
+    function sync() {
+        var selected = boxes.filter(function (box) { return box.checked; });
+        if (moveBtn) moveBtn.disabled = selected.length === 0;
+        if (all) {
+            all.checked = boxes.length > 0 && selected.length === boxes.length;
+            all.indeterminate = selected.length > 0 && selected.length < boxes.length;
+        }
+    }
+    boxes.forEach(function (box) { box.addEventListener("change", sync); });
+    if (all) {
+        all.addEventListener("change", function () {
+            boxes.forEach(function (box) { box.checked = all.checked; });
+            sync();
+        });
+    }
+    sync();
+})();
+</script>
+{% endif %}
+{% endblock %}

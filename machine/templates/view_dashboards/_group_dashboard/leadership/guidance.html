@@ -1,0 +1,91 @@
+{% extends "view_dashboards/base.html" %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Guidance</h1>
+        <p class="page-subtitle">Choose regions, create computers for your workers, and review what they did.</p>
+    </div>
+</div>
+
+<div class="card">
+    <ol class="mb-0">
+        {% if can_regions_view %}
+        <li class="mb-4">
+            <strong>Choose the regions you use.</strong>
+            <p class="mb-1">Tick the regions on the Regions page and save. Only regions the superadmin has turned on are listed. Computers and office networks for this account stay inside those regions. Premium bandwidth and Mbps stay with the superadmin.</p>
+            <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:lead_region_list' %}"><i class="bi bi-globe2" aria-hidden="true"></i> Open Regions</a>
+        </li>
+        {% endif %}
+        {% if can_users_view %}
+        <li class="mb-4">
+            <strong>Add the people who will use the computers.</strong>
+            <p class="mb-1">Each computer belongs to one worker under this account. Add user creates their dashboard login. Give them that username and password so they can sign in here. They open the computer only from this dashboard. Edit, delete, and Set password are on My users.</p>
+            {% if can_users_create %}
+            <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:lead_user_create' %}"><i class="bi bi-person-plus" aria-hidden="true"></i> Add a user</a>
+            {% else %}
+            <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:lead_user_list' %}"><i class="bi bi-people" aria-hidden="true"></i> Open My users</a>
+            {% endif %}
+        </li>
+        {% endif %}
+        {% if can_desktops_view %}
+        <li class="mb-4">
+            <strong>Create a computer in one of your office networks.</strong>
+            <p class="mb-1">Pick an office network from the regions you selected. The user field can stay empty. The computer uses a hardware profile already set by the superadmin when you choose one. Leave the profile empty for the standard size. Specifications stay with the superadmin.</p>
+            {% if can_desktops_create %}
+            <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:lead_desktop_create' %}"><i class="bi bi-display" aria-hidden="true"></i> Create a virtual machine</a>
+            {% else %}
+            <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:lead_desktop_list' %}"><i class="bi bi-list-ul" aria-hidden="true"></i> Open My desktops</a>
+            {% endif %}
+        </li>
+        <li class="mb-4">
+            <strong>Wait until the status is Running, then assign a worker.</strong>
+            <p class="mb-1">The desktop page updates itself. Assign a worker only after the computer is Running. If it is Stopped, start it first. Open the desktop, choose Edit, pick the worker, and save. You can also move the computer to another office network in your selected regions. Bandwidth for that network stays as the superadmin set it.</p>
+            <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:lead_desktop_list' %}"><i class="bi bi-person-check" aria-hidden="true"></i> Open My desktops</a>
+        </li>
+        <li class="mb-4">
+            <strong>Start, stop, open, or watch a computer.</strong>
+            <p class="mb-1">On the desktop page, Start, Stop, and Restart control the computer. Open downloads a connection file while the computer is Running. Monitor shows the live screen when monitoring is allowed.</p>
+            <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:lead_desktop_list' %}"><i class="bi bi-play-fill" aria-hidden="true"></i> Open My desktops</a>
+        </li>
+        {% endif %}
+        <li class="mb-4">
+            <strong>Workers open the computer only from this dashboard.</strong>
+            <p class="mb-1">They sign in here with the dashboard username and password you gave them. On My computer they turn the computer on and open it full screen in the browser. There is no separate app or web client for them to use.</p>
+            {% if web_sdk_ready %}
+            <p class="mb-0 small">The browser connection is ready.</p>
+            {% else %}
+            <p class="mb-0 small">The browser connection is not set up yet. Ask the superadmin if a worker cannot open the computer here.</p>
+            {% endif %}
+        </li>
+        {% if can_users_view %}
+        <li class="mb-4">
+            <strong>Check when your workers signed in.</strong>
+            <p class="mb-1">Sign-in shows when your workers signed in, opened a computer, and left it. Leaving the computer is the logout time.</p>
+            <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:lead_signin_history' %}"><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i> Open Sign-in</a>
+        </li>
+        {% endif %}
+        {% if can_recordings_view %}
+        <li class="mb-4">
+            <strong>Screen recording reaches this dashboard after the person leaves and the computer stays running.</strong>
+            <p class="mb-1">A short piece stays on the computer until they leave the session in the browser. That leave leaves the computer Running, and the video uploads afterwards. Keep it Running for a few minutes so the upload can finish. Stopping too soon can leave that video out. Open Recordings after the upload. Play watches the video here. Download saves the file.</p>
+            <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:lead_recording_list' %}"><i class="bi bi-camera-video" aria-hidden="true"></i> Open recordings</a>
+        </li>
+        {% endif %}
+        {% if can_reports_view %}
+        <li class="mb-4">
+            <strong>Open Report to read what your workers did.</strong>
+            <p class="mb-1">Report opens on the last 7 days and shows the written analysis for your computers. Choose another From and To date, then Show, when you need a different range. Download report saves that written report as a text file.</p>
+            <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:lead_report_list' %}"><i class="bi bi-file-earmark-text" aria-hidden="true"></i> Open report</a>
+        </li>
+        {% endif %}
+        {% if can_desktops_view %}
+        <li class="mb-0">
+            <strong>Review actions on your computers.</strong>
+            <p class="mb-1">Activity lists create, start, stop, assign, open, and user actions for this account.</p>
+            <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:lead_activity_list' %}"><i class="bi bi-clock-history" aria-hidden="true"></i> Open Activity</a>
+        </li>
+        {% endif %}
+    </ol>
+</div>
+{% endblock content %}

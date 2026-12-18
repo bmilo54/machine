@@ -6,7 +6,7 @@
         <h1 class="page-title">Users</h1>
         <p class="page-subtitle">Dashboard accounts and their Wuying logins. Create them here instead of the admin site.</p>
     </div>
-    <a class="btn btn-dark btn-sm" href="{% url 'view_dashboards:user_profile_create' %}">Add user</a>
+    <a class="btn btn-success btn-sm" href="{% url 'view_dashboards:user_profile_create' %}">Add user</a>
 </div>
 
 {% if wuying_error %}
@@ -22,7 +22,7 @@
             It will not be shown again.
             <div class="mt-1"><code data-once-password>{{ wuying_password_once.password }}</code></div>
         </div>
-        <button class="btn btn-dark btn-sm" type="button" data-copy-text="{{ wuying_password_once.password }}">Copy password</button>
+        <button class="btn btn-success btn-sm" type="button" data-copy-text="{{ wuying_password_once.password }}">Copy password</button>
     </div>
 </div>
 {% endif %}

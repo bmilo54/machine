@@ -1,0 +1,266 @@
+{% extends "view_dashboards/base.html" %}
+{% load dashboard_time %}
+
+{% block extra_css %}
+<style>
+    .desktop-header {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 1rem;
+        align-items: flex-start;
+    }
+    .desktop-actions {
+        display: flex;
+        flex-direction: column;
+        gap: 0.65rem;
+        align-items: flex-end;
+    }
+    .desktop-actions-group {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.45rem;
+        justify-content: flex-end;
+    }
+    .desktop-actions-group form {
+        margin: 0;
+    }
+    a.desktop-action,
+    button.desktop-action {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.4rem 0.75rem;
+        border: 1px solid #d1d5db;
+        border-radius: 8px;
+        background: #ffffff;
+        color: #072F1F;
+        font-size: 0.875rem;
+        font-weight: 600;
+        text-decoration: none;
+        cursor: pointer;
+    }
+    a.desktop-action:hover,
+    button.desktop-action:hover {
+        background: #072F1F;
+        border-color: #072F1F;
+        color: #ffffff;
+    }
+    a.desktop-action-primary,
+    button.desktop-action-primary {
+        color: var(--bs-success);
+        border-color: rgba(25, 135, 84, 0.35);
+    }
+    a.desktop-action-primary:hover,
+    button.desktop-action-primary:hover {
+        background: var(--bs-success);
+        border-color: var(--bs-success);
+        color: #ffffff;
+    }
+    a.desktop-action-warning,
+    button.desktop-action-warning {
+        color: var(--bs-warning);
+        border-color: rgba(255, 193, 7, 0.45);
+    }
+    a.desktop-action-warning:hover,
+    button.desktop-action-warning:hover {
+        background: var(--bs-warning);
+        border-color: var(--bs-warning);
+        color: #212529;
+    }
+    a.desktop-action-danger,
+    button.desktop-action-danger {
+        color: var(--bs-danger);
+        border-color: rgba(220, 53, 69, 0.35);
+    }
+    a.desktop-action-danger:hover,
+    button.desktop-action-danger:hover {
+        background: var(--bs-danger);
+        border-color: var(--bs-danger);
+        color: #ffffff;
+    }
+</style>
+{% endblock extra_css %}
+
+{% block content %}
+<div class="page-header desktop-header">
+    <div>
+        <a class="text-muted-green small d-inline-flex align-items-center gap-1 mb-2" href="{% url 'view_dashboards:lead_desktop_list' %}">
+            <i class="bi bi-arrow-left" aria-hidden="true"></i> My desktops
+        </a>
+        <h1 class="page-title">{{ desktop.name|default:"Untitled" }}</h1>
+        <p class="page-subtitle">{{ desktop.vm_id|default:"No cloud ID yet" }}</p>
+    </div>
+    <div class="desktop-actions">
+        {% if desktop.vm_id %}
+        <div class="desktop-actions-group">
+            {% if can_desktops_update %}
+            <form method="post" action="{% url 'view_dashboards:lead_desktop_power' desktop.pk 'start' %}">
+                {% csrf_token %}
+                <button class="desktop-action desktop-action-primary" type="submit"><i class="bi bi-play-fill" aria-hidden="true"></i> Start</button>
+            </form>
+            <form method="post" action="{% url 'view_dashboards:lead_desktop_power' desktop.pk 'stop' %}">
+                {% csrf_token %}
+                <button class="desktop-action desktop-action-danger" type="submit"><i class="bi bi-stop-fill" aria-hidden="true"></i> Stop</button>
+            </form>
+            <form method="post" action="{% url 'view_dashboards:lead_desktop_power' desktop.pk 'restart' %}">
+                {% csrf_token %}
+                <button class="desktop-action desktop-action-warning" type="submit"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Restart</button>
+            </form>
+            {% endif %}
+            {% if can_desktops_view %}
+            <form method="post" action="{% url 'view_dashboards:lead_desktop_connect' desktop.pk %}">
+                {% csrf_token %}
+                <button class="desktop-action desktop-action-primary" type="submit"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> Open</button>
+            </form>
+            {% endif %}
+            {% if can_monitoring_view and desktop.status == "Running" %}
+            <a class="desktop-action desktop-action-primary" href="{% url 'view_dashboards:desktop_monitor' desktop.pk %}">
+                <i class="bi bi-camera-video" aria-hidden="true"></i> Monitor
+            </a>
+            {% endif %}
+        </div>
+        {% endif %}
+        <div class="desktop-actions-group">
+            {% if can_desktops_update %}
+            <a class="desktop-action" href="{% url 'view_dashboards:lead_desktop_update' desktop.pk %}"><i class="bi bi-pencil" aria-hidden="true"></i> Edit</a>
+            {% endif %}
+            {% if can_desktops_delete %}
+            <a class="desktop-action desktop-action-danger" href="{% url 'view_dashboards:lead_desktop_delete' desktop.pk %}"><i class="bi bi-trash" aria-hidden="true"></i> Delete</a>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% if not desktop.vm_id %}
+<p class="text-muted-green">This computer has no Alibaba ID yet, so start and stop are unavailable.</p>
+{% endif %}
+
+<div class="row g-4">
+    <div class="col-lg-5">
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">Details</h2>
+            </div>
+            <dl class="row mb-0 p-3">
+                <dt class="col-5">Status</dt>
+                <dd class="col-7" data-desktop-status="{{ desktop.pk }}">
+                    <span class="badge-table {% if desktop.status == 'Running' %}success{% elif desktop.status == 'Error' %}failed{% else %}pending{% endif %}" data-desktop-badge="{{ desktop.pk }}">
+                        {{ desktop.get_status_display }}
+                    </span>
+                    <div class="text-muted-green small mt-1" data-desktop-note="{{ desktop.pk }}"{% if not desktop.status_detail %} style="display: none;"{% endif %}>{{ desktop.status_detail }}</div>
+                    <div class="progress mt-2" data-desktop-bar="{{ desktop.pk }}" style="height: 6px;{% if not desktop_busy %} display: none;{% endif %}">
+                        <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" style="width: 100%; background-color: #072F1F;"></div>
+                    </div>
+                </dd>
+                <dt class="col-5">Price</dt>
+                <dd class="col-7">
+                    {% if desktop_price %}
+                        USD {{ desktop_price.hourly|floatformat:4 }} / hour while running.
+                        About USD {{ desktop_price.monthly|floatformat:2 }} if on all month.
+                    {% else %}
+                        -
+                    {% endif %}
+                </dd>
+                <dt class="col-5">Assigned user</dt>
+                <dd class="col-7">{{ desktop.user|default:"Unassigned" }}</dd>
+                <dt class="col-5">CPU / RAM</dt>
+                <dd class="col-7">{{ desktop.cpu|default:"-" }} cores / {{ desktop.ram|default:"-" }} GB</dd>
+                <dt class="col-5">Disks</dt>
+                <dd class="col-7">System {{ desktop.system_disk }} GB · Data {{ desktop.data_disk }} GB</dd>
+                <dt class="col-5">Region</dt>
+                <dd class="col-7">{{ region_label|default:"-" }}</dd>
+                <dt class="col-5">Office network</dt>
+                <dd class="col-7">{% if office_network %}{{ office_network.display_name }}{% else %}{{ desktop.directory_id|default:"-" }}{% endif %}</dd>
+                <dt class="col-5">Private IP</dt>
+                <dd class="col-7">{{ desktop.private_ip|default:"-" }}</dd>
+                <dt class="col-5">Last start</dt>
+                <dd class="col-7">{{ desktop.last_start_time|dash_datetime|default:"-" }}</dd>
+                <dt class="col-5">Last stop</dt>
+                <dd class="col-7">{{ desktop.last_stop_time|dash_datetime|default:"-" }}</dd>
+            </dl>
+        </div>
+    </div>
+    <div class="col-lg-7">
+        <div class="table-card-custom">
+            <div class="p-3">
+                <h2 class="h5 mb-0">Activity</h2>
+            </div>
+            <div class="table-responsive">
+                <table class="table-custom">
+                    <thead>
+                        <tr>
+                            <th>When</th>
+                            <th>Actor</th>
+                            <th>Action</th>
+                            <th>Details</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for log in activity_logs %}
+                        <tr>
+                            <td>{{ log.created|dash_datetime }}</td>
+                            <td>{{ log.actor|default:"-" }}</td>
+                            <td>{{ log.get_action_display|default:"-" }}</td>
+                            <td>{{ log.details|default:"-"|truncatechars:120 }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="4" class="text-muted-green">No activity for this desktop.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock content %}
+
+{% block extra_js %}
+{% if desktop_busy %}
+<script>
+(function () {
+    var tries = 0;
+    function badgeClass(status) {
+        if (status === "Running") return "success";
+        if (status === "Error") return "failed";
+        return "pending";
+    }
+    function tick() {
+        fetch("{% url 'view_dashboards:lead_desktop_progress' %}", {headers: {"Accept": "application/json"}})
+            .then(function (response) { return response.json(); })
+            .then(function (payload) {
+                var stillBusy = false;
+                (payload.desktops || []).forEach(function (row) {
+                    if (String(row.id) !== "{{ desktop.pk }}") return;
+                    var badge = document.querySelector('[data-desktop-badge="' + row.id + '"]');
+                    var bar = document.querySelector('[data-desktop-bar="' + row.id + '"]');
+                    var note = document.querySelector('[data-desktop-note="' + row.id + '"]');
+                    if (badge) {
+                        badge.textContent = row.label;
+                        badge.className = "badge-table " + badgeClass(row.status);
+                    }
+                    if (bar) bar.style.display = row.busy ? "" : "none";
+                    if (note) {
+                        note.textContent = row.detail || "";
+                        note.style.display = row.detail ? "" : "none";
+                    }
+                    if (row.busy) stillBusy = true;
+                });
+                tries += 1;
+                if (!stillBusy) {
+                    window.location.reload();
+                    return;
+                }
+                if (tries < 150) setTimeout(tick, 8000);
+            })
+            .catch(function () {
+                tries += 1;
+                if (tries < 150) setTimeout(tick, 8000);
+            });
+    }
+    setTimeout(tick, 8000);
+})();
+</script>
+{% endif %}
+{% endblock extra_js %}

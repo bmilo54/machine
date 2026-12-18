@@ -1,0 +1,69 @@
+{% extends "view_dashboards/base.html" %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">{{ page_title }}</h1>
+        <p class="page-subtitle">{{ page_subtitle }}</p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <a class="btn btn-warning btn-sm" href="{% url 'view_dashboards:region_list' %}">Sync regions</a>
+        <a class="btn btn-success btn-sm" href="{% url 'view_dashboards:office_network_create' %}">Create office network</a>
+    </div>
+</div>
+
+<div class="table-card-custom">
+    <div class="table-responsive">
+        <table class="table-custom">
+            <thead>
+                <tr>
+                    <th>Office network</th>
+                    <th>Region</th>
+                    <th>Status</th>
+                    <th>Computers</th>
+                    <th>Bandwidth</th>
+                    <th class="text-end">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in network_rows %}
+                <tr>
+                    <td>
+                        <a class="table-user-name text-decoration-none" href="{% url 'view_dashboards:office_network_detail' row.network.pk %}">
+                            {{ row.network.display_name }}
+                        </a>
+                        <div class="table-user-sub">{{ row.network.directory_id }}</div>
+                    </td>
+                    <td>{{ row.network.region }}</td>
+                    <td>
+                        <span class="badge-table {% if row.network.status == 'REGISTERED' or row.network.status == 'Active' %}success{% elif row.network.status == 'Missing' %}failed{% else %}pending{% endif %}">
+                            {{ row.network.status|default:"-" }}
+                        </span>
+                    </td>
+                    <td>{{ row.computers }}</td>
+                    <td>
+                        <div>{{ row.bandwidth.label }}</div>
+                        {% if row.bandwidth_error %}
+                        <div class="table-user-sub">Could not read plan</div>
+                        {% elif row.bandwidth.updating %}
+                        <div class="table-user-sub">Updating…</div>
+                        {% endif %}
+                    </td>
+                    <td class="text-end">
+                        <a class="btn btn-success btn-sm" href="{% url 'view_dashboards:office_network_detail' row.network.pk %}">Manage</a>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="6" class="text-center py-5">
+                        <p class="mb-1 fw-semibold">No office network yet</p>
+                        <p class="small text-muted-green mb-3">Turn on a region and sync it, or create one here.</p>
+                        <a class="btn btn-success btn-sm" href="{% url 'view_dashboards:office_network_create' %}">Create office network</a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

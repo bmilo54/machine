@@ -99,11 +99,11 @@
         {% endif %}
         {% if row.vm.status == 'Running' %}
             <div class="computer-actions">
-                <a class="btn btn-dark w-100" href="{% url 'view_dashboards:my_computer_connect' row.vm.pk %}">
+                <a class="btn btn-success w-100" href="{% url 'view_dashboards:my_computer_connect' row.vm.pk %}">
                     <i class="bi bi-box-arrow-up-right me-1"></i> Open computer
                 </a>
                 <button
-                    class="btn btn-outline-secondary w-100"
+                    class="btn btn-danger w-100"
                     type="button"
                     data-bs-toggle="modal"
                     data-bs-target="#turnOffModal"
@@ -116,12 +116,12 @@
         {% elif row.vm.status == 'Stopped' %}
             <form method="post" action="{% url 'view_dashboards:my_computer_start' row.vm.pk %}">
                 {% csrf_token %}
-                <button class="btn btn-dark w-100" type="submit">
+                <button class="btn btn-success w-100" type="submit">
                     <i class="bi bi-power me-1"></i> Turn on
                 </button>
             </form>
         {% elif row.busy %}
-            <button class="btn btn-outline-secondary w-100" type="button" disabled>
+            <button class="btn btn-warning w-100" type="button" disabled>
                 <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span> Please wait
             </button>
         {% else %}
@@ -144,11 +144,11 @@
                 <p class="mb-0 small" data-remind-status hidden></p>
             </div>
             <div class="modal-footer flex-wrap">
-                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep it on</button>
-                <button type="button" class="btn btn-outline-dark" data-remind-turnoff>Remind me in 5 minutes</button>
+                <button type="button" class="btn btn-success" data-bs-dismiss="modal">Keep it on</button>
+                <button type="button" class="btn btn-warning" data-remind-turnoff>Remind me in 5 minutes</button>
                 <form method="post" action="#" data-turnoff-form class="m-0">
                     {% csrf_token %}
-                    <button class="btn btn-dark" type="submit">Turn off now</button>
+                    <button class="btn btn-danger" type="submit">Turn off now</button>
                 </form>
             </div>
         </div>

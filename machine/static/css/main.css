@@ -2378,26 +2378,14 @@ span.flatpickr-weekday {
 }
 
 a.btn-table-action:hover,
-button.btn-table-action:hover,
-a.btn-dark:hover,
-button.btn-dark:hover,
-a.btn-outline-dark:hover,
-button.btn-outline-dark:hover,
-a.btn-outline-secondary:hover,
-button.btn-outline-secondary:hover {
+button.btn-table-action:hover {
     background-color: var(--brand-forest-dark);
     border-color: var(--brand-forest-dark);
     color: #ffffff;
 }
 
 a.btn-table-action:hover i,
-button.btn-table-action:hover i,
-a.btn-dark:hover i,
-button.btn-dark:hover i,
-a.btn-outline-dark:hover i,
-button.btn-outline-dark:hover i,
-a.btn-outline-secondary:hover i,
-button.btn-outline-secondary:hover i {
+button.btn-table-action:hover i {
     color: #ffffff;
 }
 

@@ -1,0 +1,164 @@
+{% extends "view_dashboards/base.html" %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">My desktops</h1>
+        <p class="page-subtitle">
+            {% if leadership %}
+                Computers for {{ leadership.display_name|default:user.username }} · {{ leadership.company.name }}
+            {% else %}
+                Computers owned by this leadership account
+            {% endif %}
+        </p>
+    </div>
+    {% if can_desktops_create %}
+    <div>
+        <a class="btn btn-success" href="{% url 'view_dashboards:lead_desktop_create' %}">
+            <i class="bi bi-plus-lg" aria-hidden="true"></i> Create virtual machine
+        </a>
+    </div>
+    {% endif %}
+</div>
+
+<div class="table-card-custom">
+    <div class="table-responsive">
+        <table class="table-custom">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>User</th>
+                    <th>Status</th>
+                    <th>Spec</th>
+                    <th>Region</th>
+                    <th class="text-center">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for desktop in desktops %}
+                <tr>
+                    <td>
+                        <div class="table-user-name">{{ desktop.name|default:"Untitled" }}</div>
+                        <div class="table-user-sub">{{ desktop.vm_id|default:"No cloud ID yet" }}</div>
+                    </td>
+                    <td>{{ desktop.user|default:"Unassigned" }}</td>
+                    <td data-desktop-status="{{ desktop.pk }}">
+                        <span class="badge-table {% if desktop.status == 'Running' %}success{% elif desktop.status == 'Error' %}failed{% else %}pending{% endif %}" data-desktop-badge="{{ desktop.pk }}">
+                            {{ desktop.get_status_display }}
+                        </span>
+                        <div class="text-muted-green small mt-1" data-desktop-note="{{ desktop.pk }}"{% if not desktop.status_detail and desktop.status != 'Upgrading' and desktop.status != 'Updating' %} style="display: none;"{% endif %}>{% if desktop.status_detail %}{{ desktop.status_detail }}{% else %}Updating. Wait before changing specifications again.{% endif %}</div>
+                        <div class="progress mt-2" data-desktop-bar="{{ desktop.pk }}" style="height: 6px;{% if desktop.status not in busy_statuses %} display: none;{% endif %}">
+                            <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" style="width: 100%; background-color: #072F1F;"></div>
+                        </div>
+                    </td>
+                    <td>
+                        {% if desktop.cpu or desktop.ram %}
+                            {{ desktop.cpu|default:"-" }}C / {{ desktop.ram|default:"-" }}GB
+                        {% else %}
+                            -
+                        {% endif %}
+                        {% if desktop.price %}
+                            <div class="table-user-sub">USD {{ desktop.price.hourly|floatformat:4 }}/hour</div>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <div>{{ desktop.region_label|default:"-" }}</div>
+                        {% if desktop.network_label %}<div class="table-user-sub">{{ desktop.network_label }}</div>{% endif %}
+                    </td>
+                    <td class="text-center">
+                        <a class="table-btn-action table-btn-detail" href="{% url 'view_dashboards:lead_desktop_detail' desktop.pk %}" title="View details">
+                            <i class="bi bi-eye"></i>
+                        </a>
+                        {% if can_desktops_update %}
+                        <a class="table-btn-action" href="{% url 'view_dashboards:lead_desktop_update' desktop.pk %}" title="Edit">
+                            <i class="bi bi-pencil"></i>
+                        </a>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="6" class="text-center py-4">
+                        <p class="mb-2">No desktops under this leadership account yet.</p>
+                        {% if can_desktops_create %}
+                        <a class="btn btn-success btn-sm" href="{% url 'view_dashboards:lead_desktop_create' %}">Create virtual machine</a>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if is_paginated %}
+    <nav class="d-flex justify-content-between align-items-center p-3" aria-label="Desktop pages">
+        {% if page_obj.has_previous %}
+            <a class="btn-table-action" href="?page={{ page_obj.previous_page_number }}">Previous</a>
+        {% else %}
+            <span></span>
+        {% endif %}
+        <span class="text-muted-green">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}
+            <a class="btn-table-action" href="?page={{ page_obj.next_page_number }}">Next</a>
+        {% else %}
+            <span></span>
+        {% endif %}
+    </nav>
+    {% endif %}
+</div>
+{% endblock content %}
+
+{% block extra_js %}
+<script>
+(function () {
+    var bars = document.querySelectorAll("[data-desktop-bar]");
+    var busy = Array.prototype.some.call(bars, function (bar) { return bar.style.display !== "none"; });
+    if (!busy) return;
+    var tries = 0;
+    function badgeClass(status) {
+        if (status === "Running") return "success";
+        if (status === "Error") return "failed";
+        return "pending";
+    }
+    function tick() {
+        fetch("{% url 'view_dashboards:lead_desktop_progress' %}", {headers: {"Accept": "application/json"}})
+            .then(function (response) { return response.json(); })
+            .then(function (payload) {
+                var stillBusy = false;
+                (payload.desktops || []).forEach(function (row) {
+                    var badge = document.querySelector('[data-desktop-badge="' + row.id + '"]');
+                    var bar = document.querySelector('[data-desktop-bar="' + row.id + '"]');
+                    var note = document.querySelector('[data-desktop-note="' + row.id + '"]');
+                    if (badge) {
+                        badge.textContent = row.label;
+                        badge.className = "badge-table " + badgeClass(row.status);
+                    }
+                    if (bar) bar.style.display = row.busy ? "" : "none";
+                    if (note) {
+                        if (row.detail) {
+                            note.textContent = row.detail;
+                            note.style.display = "";
+                        } else if (row.status === "Upgrading" || row.status === "Updating") {
+                            note.textContent = "Updating. Wait before changing specifications again.";
+                            note.style.display = "";
+                        } else {
+                            note.style.display = "none";
+                        }
+                    }
+                    if (row.busy) stillBusy = true;
+                });
+                tries += 1;
+                if (!stillBusy) {
+                    window.location.reload();
+                    return;
+                }
+                if (tries < 150) setTimeout(tick, 8000);
+            })
+            .catch(function () {
+                tries += 1;
+                if (tries < 150) setTimeout(tick, 8000);
+            });
+    }
+    setTimeout(tick, 8000);
+})();
+</script>
+{% endblock extra_js %}

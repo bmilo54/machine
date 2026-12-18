@@ -49,7 +49,7 @@
         border: 0;
         border-radius: 8px;
         background: transparent;
-        color: var(--brand-forest-dark);
+        color: var(--bs-success);
         font-size: 0.8125rem;
         font-weight: 600;
         line-height: 1;
@@ -62,7 +62,7 @@
     }
     a.desktop-action:hover,
     button.desktop-action:hover {
-        background: var(--brand-forest-dark);
+        background: var(--bs-success);
         color: #ffffff;
     }
     a.desktop-action:hover i,
@@ -70,13 +70,23 @@
         color: #ffffff;
     }
     .desktop-action-primary {
-        background: var(--brand-forest-dark);
+        background: var(--bs-success);
         color: #fff;
     }
     a.desktop-action-primary:hover,
     button.desktop-action-primary:hover {
-        background: var(--brand-forest-light);
+        filter: brightness(0.92);
+        background: var(--bs-success);
         color: #ffffff;
+    }
+    a.desktop-action-warning,
+    button.desktop-action-warning {
+        color: var(--bs-warning-text-emphasis, #997404);
+    }
+    a.desktop-action-warning:hover,
+    button.desktop-action-warning:hover {
+        background: var(--bs-warning);
+        color: #212529;
     }
     a.desktop-action-danger,
     button.desktop-action-danger {
@@ -106,16 +116,19 @@
             </form>
             <form method="post" action="{% url 'view_dashboards:desktop_power' desktop.pk 'stop' %}">
                 {% csrf_token %}
-                <button class="desktop-action" type="submit"><i class="bi bi-stop-fill" aria-hidden="true"></i> Stop</button>
+                <button class="desktop-action desktop-action-danger" type="submit"><i class="bi bi-stop-fill" aria-hidden="true"></i> Stop</button>
             </form>
             <form method="post" action="{% url 'view_dashboards:desktop_power' desktop.pk 'restart' %}">
                 {% csrf_token %}
-                <button class="desktop-action" type="submit"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Restart</button>
+                <button class="desktop-action desktop-action-warning" type="submit"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Restart</button>
             </form>
             <form method="post" action="{% url 'view_dashboards:desktop_connect' desktop.pk %}">
                 {% csrf_token %}
-                <button class="desktop-action" type="submit"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> Connect</button>
+                <button class="desktop-action desktop-action-primary" type="submit"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> Connect</button>
             </form>
+            {% if desktop.status == "Running" %}
+            <a class="desktop-action desktop-action-primary" href="{% url 'view_dashboards:desktop_monitor' desktop.pk %}"><i class="bi bi-camera-video" aria-hidden="true"></i> Monitor</a>
+            {% endif %}
         </div>
         {% endif %}
         <div class="desktop-actions-group">
@@ -124,7 +137,7 @@
             <a class="desktop-action" href="{% url 'view_dashboards:desktop_websites' desktop.pk %}"><i class="bi bi-shield-lock" aria-hidden="true"></i> Websites</a>
             <form method="post" action="{% url 'view_dashboards:desktop_lock_secure_dns' desktop.pk %}">
                 {% csrf_token %}
-                <button class="desktop-action" type="submit" title="Stops Chrome and Edge from looking up websites on their own, so blacklist and whitelist keep working."><i class="bi bi-lock" aria-hidden="true"></i> Lock Secure DNS</button>
+                <button class="desktop-action desktop-action-warning" type="submit" title="Stops Chrome and Edge from looking up websites on their own, so blacklist and whitelist keep working."><i class="bi bi-lock" aria-hidden="true"></i> Lock Secure DNS</button>
             </form>
             {% endif %}
             <a class="desktop-action" href="{% url 'view_dashboards:desktop_update' desktop.pk %}"><i class="bi bi-pencil" aria-hidden="true"></i> Edit</a>

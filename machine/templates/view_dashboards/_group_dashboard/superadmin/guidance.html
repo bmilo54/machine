@@ -17,7 +17,7 @@
         </li>
         <li class="mb-4">
             <strong>Create the person on this dashboard.</strong>
-            <p class="mb-1">Each computer belongs to one user. Add a user creates the dashboard account and the Wuying login together. You do not use the admin site. If the Wuying password box is empty, the dashboard makes one and shows it once on the Users page for you to copy. It is not stored. Edit, delete, and Set password are on that same page.</p>
+            <p class="mb-1">Each computer belongs to one user. Add a user creates their dashboard login. Give them that username and password so they can sign in here. They open the computer only from this dashboard. Edit, delete, and Set password are on the Users page.</p>
             <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:user_profile_create' %}"><i class="bi bi-person-plus" aria-hidden="true"></i> Add a user</a>
         </li>
         <li class="mb-4">
@@ -51,33 +51,17 @@
             <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:desktop_list' %}"><i class="bi bi-person-check" aria-hidden="true"></i> Choose a desktop, then Edit</a>
         </li>
         <li class="mb-4">
-            <strong>Let the person open the computer from this dashboard.</strong>
-            <p class="mb-1">The person signs in to this dashboard with their dashboard username and password, not the Wuying ones. They see My computer, can turn it on, and open it full screen in the browser. The page does not show Alibaba or Wuying, so they do not need the Wuying app or the details below.</p>
+            <strong>Workers open the computer only from this dashboard.</strong>
+            <p class="mb-1">Give them the dashboard username and password. They sign in here, open My computer, turn the computer on, and use it full screen in the browser. There is no separate app or web client for them to use.</p>
             {% if web_sdk_ready %}
-            <p class="mb-0 small">The browser connection files are installed.</p>
+            <p class="mb-0 small">The browser connection is ready.</p>
             {% else %}
             <p class="mb-0 small">Not set up yet: download the Wuying Web SDK from Alibaba, accept its privacy policy, and put <code>WuyingWebSDK.js</code> and the <code>sdk</code> folder in <code>static/wuying-sdk/</code>. Until then the person sees “not set up yet” when opening the computer.</p>
             {% endif %}
         </li>
         <li class="mb-4">
-            <strong>Or send the Wuying sign-in details.</strong>
-            <p class="mb-1">In the Wuying app, choose Enterprise &amp; Business, enter the office network ID of the person's computer, then the username and the password you copied when the user was created or reset. On the desktop list, the clipboard button copies sign-in steps with the office network ID and username.</p>
-            <p class="d-flex flex-wrap gap-2 mb-2">
-                <a class="btn-table-action guidance-step" href="{{ wuying_download_url }}" target="_blank" rel="noopener"><i class="bi bi-download" aria-hidden="true"></i> Download the Wuying app</a>
-                <a class="btn-table-action guidance-step" href="{{ wuying_web_url }}" target="_blank" rel="noopener"><i class="bi bi-globe" aria-hidden="true"></i> Open the browser client</a>
-            </p>
-            {% for network in office_networks %}
-            <p class="d-flex flex-wrap align-items-center gap-2 mb-1">
-                <span>{{ network }}: {{ network.directory_id }}</span>
-                <button class="btn-table-action guidance-step" type="button" data-copy-signin data-office-network="{{ network.directory_id }}">Copy sign-in info</button>
-            </p>
-            {% empty %}
-            <p class="mb-0">No office network is turned on yet. Open Regions first.</p>
-            {% endfor %}
-        </li>
-        <li class="mb-4">
             <strong>Screen recording reaches this dashboard after the person leaves and the computer stays running.</strong>
-            <p class="mb-1">Wuying records the whole session and shows the person a notice. A short piece stays on the computer until they close the Wuying window. That close leaves the computer Running, and the video uploads to the Alibaba console. Keep it Running for a few minutes so the upload can finish. Stopping or shutting down ends the upload, and that video does not arrive. Open Recordings after the upload. Play watches the video here. Download saves the file. Videos are kept for about 15 days.</p>
+            <p class="mb-1">The session is recorded and the person sees a notice. A short piece stays on the computer until they leave the session in the browser. That leave leaves the computer Running, and the video uploads afterwards. Keep it Running for a few minutes so the upload can finish. Stopping or shutting down ends the upload, and that video does not arrive. Open Recordings after the upload. Play watches the video here. Download saves the file. Videos are kept for about 15 days.</p>
             <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:recording_list' %}"><i class="bi bi-camera-video" aria-hidden="true"></i> Open recordings</a>
         </li>
         <li class="mb-0">
@@ -102,28 +86,3 @@
     </ol>
 </div>
 {% endblock content %}
-
-{% block extra_js %}
-{{ wuying_download_url|json_script:"wuying-download-url" }}
-{{ wuying_web_url|json_script:"wuying-web-url" }}
-<script>
-document.querySelectorAll("[data-copy-signin]").forEach(function (button) {
-    button.addEventListener("click", function () {
-        var read = function (id) { return JSON.parse(document.getElementById(id).textContent); };
-        var lines = [
-            "Your virtual machine is ready.",
-            "1. Download the Wuying app: " + read("wuying-download-url"),
-            "   Or open it in a browser: " + read("wuying-web-url"),
-            "2. Choose 企业版 & 商业版 (Enterprise).",
-            "3. Office network ID: " + button.dataset.officeNetwork,
-            "4. Sign in with the username and password your admin gave you.",
-        ];
-        var original = button.textContent;
-        navigator.clipboard.writeText(lines.join("\n")).then(function () {
-            button.textContent = "Copied";
-            setTimeout(function () { button.textContent = original; }, 1500);
-        });
-    });
-});
-</script>
-{% endblock extra_js %}

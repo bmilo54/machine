@@ -1,0 +1,81 @@
+<div class="sidebar-menu-section">
+    <div class="sidebar-menu-title">Menu</div>
+    <ul class="sidebar-menu-list">
+        <li class="sidebar-menu-item">
+            <a href="{% url 'view_dashboards:dashboard' %}" class="sidebar-menu-link {% if main_nav == 'dashboard' %}active{% endif %}" title="Dashboard">
+                <i class="bi bi-grid"></i>
+                <span>Dashboard</span>
+            </a>
+        </li>
+        {% if can_desktops_view %}
+        <li class="sidebar-menu-item">
+            <a href="{% url 'view_dashboards:lead_desktop_list' %}" class="sidebar-menu-link {% if main_nav == 'desktops' %}active{% endif %}" title="My desktops">
+                <i class="bi bi-display"></i>
+                <span>My desktops</span>
+            </a>
+        </li>
+        {% endif %}
+        {% if can_regions_view %}
+        <li class="sidebar-menu-item">
+            <a href="{% url 'view_dashboards:lead_region_list' %}" class="sidebar-menu-link {% if main_nav == 'regions' %}active{% endif %}" title="Regions">
+                <i class="bi bi-globe2"></i>
+                <span>Regions</span>
+            </a>
+        </li>
+        {% endif %}
+        {% if can_users_view %}
+        <li class="sidebar-menu-item">
+            <a href="{% url 'view_dashboards:lead_user_list' %}" class="sidebar-menu-link {% if main_nav == 'users' %}active{% endif %}" title="My users">
+                <i class="bi bi-people"></i>
+                <span>My users</span>
+            </a>
+        </li>
+        {% endif %}
+        {% if can_monitoring_view %}
+        <li class="sidebar-menu-item">
+            <a href="{% url 'view_dashboards:lead_monitoring' %}" class="sidebar-menu-link {% if main_nav == 'monitoring' %}active{% endif %}" title="Monitoring">
+                <i class="bi bi-camera-video"></i>
+                <span>Monitoring</span>
+            </a>
+        </li>
+        {% endif %}
+        {% if can_recordings_view %}
+        <li class="sidebar-menu-item">
+            <a href="{% url 'view_dashboards:lead_recording_list' %}" class="sidebar-menu-link {% if main_nav == 'recordings' %}active{% endif %}" title="Recordings">
+                <i class="bi bi-film"></i>
+                <span>Recordings</span>
+            </a>
+        </li>
+        {% endif %}
+        {% if can_reports_view %}
+        <li class="sidebar-menu-item">
+            <a href="{% url 'view_dashboards:lead_report_list' %}" class="sidebar-menu-link {% if main_nav == 'report' %}active{% endif %}" title="Report">
+                <i class="bi bi-file-earmark-text"></i>
+                <span>Report</span>
+            </a>
+        </li>
+        {% endif %}
+        {% if can_users_view %}
+        <li class="sidebar-menu-item">
+            <a href="{% url 'view_dashboards:lead_signin_history' %}" class="sidebar-menu-link {% if main_nav == 'signin' %}active{% endif %}" title="Sign-in">
+                <i class="bi bi-box-arrow-in-right"></i>
+                <span>Sign-in</span>
+            </a>
+        </li>
+        {% endif %}
+        {% if can_desktops_view %}
+        <li class="sidebar-menu-item">
+            <a href="{% url 'view_dashboards:lead_activity_list' %}" class="sidebar-menu-link {% if main_nav == 'activity' %}active{% endif %}" title="Activity">
+                <i class="bi bi-clock-history"></i>
+                <span>Activity</span>
+            </a>
+        </li>
+        {% endif %}
+        <li class="sidebar-menu-item">
+            <a href="{% url 'view_dashboards:lead_guidance' %}" class="sidebar-menu-link {% if main_nav == 'guidance' %}active{% endif %}" title="Guidance">
+                <i class="bi bi-journal-text"></i>
+                <span>Guidance</span>
+            </a>
+        </li>
+    </ul>
+</div>

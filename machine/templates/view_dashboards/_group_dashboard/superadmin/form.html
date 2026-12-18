@@ -133,7 +133,7 @@
 {% if network_choices|length > 1 %}
 <nav class="network-tabs" aria-label="Office networks">
     {% for choice in network_choices %}
-        <a class="btn btn-sm {% if choice.active %}btn-dark{% else %}btn-outline-dark{% endif %}" href="{{ choice.url }}"{% if choice.active %} aria-current="page"{% endif %}>{{ choice.label }}</a>
+        <a class="btn btn-sm {% if choice.active %}btn-success{% else %}btn-outline-success{% endif %}" href="{{ choice.url }}"{% if choice.active %} aria-current="page"{% endif %}>{{ choice.label }}</a>
     {% endfor %}
 </nav>
 {% endif %}
@@ -175,9 +175,66 @@
         <div class="alert alert-danger">{{ form.non_field_errors }}</div>
     {% endif %}
     <fieldset class="border-0 p-0 m-0"{% if form_locked %} disabled{% endif %}>
+        {% if permission_rows %}
+        <div class="mb-1">
+            <h2 class="h5 mb-1">Account</h2>
+            <p class="small text-muted-green mb-3">Display name, active status, and password for this leadership login.</p>
+        </div>
+        {% endif %}
         <div class="row">
             {% include "forms/_forms_fields.html" %}
         </div>
+        {% if permission_rows %}
+        <div class="mb-3 mt-4 pt-4" style="border-top: 1px solid rgba(11, 19, 15, 0.12);">
+            <h2 class="h5 mb-1">Permissions</h2>
+            {% if leadership %}
+            <p class="small text-muted-green mb-2">Login {{ leadership.user.username }}</p>
+            {% endif %}
+            <p class="small text-muted-green mb-3">
+                Tick what this leadership may do. Specs update and premium bandwidth stay off;
+                they can still assign VMs to office networks when desktops update is on.
+            </p>
+            <div class="table-responsive">
+                <table class="table-custom">
+                    <thead>
+                        <tr>
+                            <th>Area</th>
+                            <th>View</th>
+                            <th>Create</th>
+                            <th>Update</th>
+                            <th>Delete</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in permission_rows %}
+                        <tr>
+                            <td>
+                                <div class="table-user-name">{{ row.label }}</div>
+                                {% if row.locked_update %}
+                                <div class="table-user-sub">Update stays off</div>
+                                {% endif %}
+                            </td>
+                            {% for cell in row.cells %}
+                            <td>
+                                {% if cell %}
+                                <div class="form-check m-0">
+                                    <input class="form-check-input" type="checkbox" name="{{ cell.name }}" value="on"
+                                           {% if cell.checked %}checked{% endif %}
+                                           {% if cell.disabled %}disabled{% endif %}>
+                                    {% if cell.disabled %}<span class="text-muted-green small ms-1">locked</span>{% endif %}
+                                </div>
+                                {% else %}
+                                <span class="text-muted-green">-</span>
+                                {% endif %}
+                            </td>
+                            {% endfor %}
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
         {% if website_formset %}
         <div class="website-formset" data-website-formset{% if form.website_mode.value == "off" %} hidden{% endif %}>
             <div class="d-flex align-items-center gap-1 mb-2">
@@ -197,7 +254,7 @@
                         {% endif %}
                     </div>
                     <div class="d-none">{{ item.DELETE }}</div>
-                    <button class="btn btn-outline-secondary" type="button" data-remove-website>Remove</button>
+                    <button class="btn btn-outline-danger" type="button" data-remove-website>Remove</button>
                 </div>
                 {% endfor %}
             </div>
@@ -205,17 +262,17 @@
                 <div class="website-row" data-website-row>
                     <div class="website-row-field">{{ website_formset.empty_form.domain }}</div>
                     <div class="d-none">{{ website_formset.empty_form.DELETE }}</div>
-                    <button class="btn btn-outline-secondary" type="button" data-remove-website>Remove</button>
+                    <button class="btn btn-outline-danger" type="button" data-remove-website>Remove</button>
                 </div>
             </template>
-            <button class="btn btn-outline-dark" type="button" data-add-website>Add website</button>
+            <button class="btn btn-outline-success" type="button" data-add-website>Add website</button>
             <div class="form-text text-body small">Type the website, such as youtube.com. www and the site's other addresses are included.</div>
         </div>
         {% endif %}
     </fieldset>
     <div class="d-flex gap-2 mt-2">
-        <button class="btn btn-dark" type="submit"{% if form_locked %} disabled{% endif %}>{{ submit_label|default:"Save" }}</button>
-        <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
+        <button class="btn btn-success" type="submit"{% if form_locked %} disabled{% endif %}>{{ submit_label|default:"Save" }}</button>
+        <a class="btn btn-danger" href="{{ cancel_url }}">Cancel</a>
     </div>
 </form>
 {% endblock content %}
@@ -258,15 +315,22 @@
     if (!network || !profile) return;
     var owners = JSON.parse(document.getElementById("profile-networks").textContent);
     function filter() {
+        var visible = [];
         Array.prototype.forEach.call(profile.querySelectorAll("option"), function (option) {
             if (!option.value) return;
             var owner = owners[option.value] || "";
             var show = !owner || owner === network.value;
             option.hidden = !show;
             option.disabled = !show;
+            if (show) visible.push(option);
         });
         var current = profile.options[profile.selectedIndex];
         if (current && current.disabled) profile.value = "";
+        if (visible.length === 1) {
+            profile.value = visible[0].value;
+        } else if (visible.length === 0) {
+            profile.value = "";
+        }
     }
     network.addEventListener("change", filter);
     filter();

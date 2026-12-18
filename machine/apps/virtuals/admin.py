@@ -9,7 +9,10 @@ class VMProfileAdmin(admin.ModelAdmin):
 
 @admin.register(VirtualMachine)
 class VirtualMachineAdmin(admin.ModelAdmin):
-    list_display = ('user', 'name', 'vm_id', 'directory_id', 'region', 'status', 'last_start_time', 'last_stop_time')
+    list_display = ('name', 'vm_id', 'leadership', 'user', 'region', 'status', 'last_start_time', 'last_stop_time')
+    list_filter = ('status', 'region', 'leadership__company')
+    raw_id_fields = ('user', 'leadership', 'current_profile')
+    search_fields = ('name', 'vm_id')
     search_fields = ('user__username', 'name', 'vm_id')
 
 @admin.register(ActivityLog)

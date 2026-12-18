@@ -1,0 +1,150 @@
+{% extends "view_dashboards/base.html" %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Monitoring</h1>
+        <p class="page-subtitle">{{ page_subtitle }}</p>
+        <p class="small text-muted-green mb-0">
+            Tick up to {{ monitor_matrix_max }} running computers, then Watch selected.
+            Or open one computer with Monitor. Stopped computers cannot be watched until they are started.
+        </p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <span class="small text-muted-green" data-watch-status>
+            {% if running_count %}{{ running_count }} running{% else %}No running computers{% endif %}
+        </span>
+        <button class="btn btn-success btn-sm" type="button" disabled data-watch-selected data-live-url="{{ live_url }}" data-max="{{ monitor_matrix_max }}">
+            Watch selected
+        </button>
+    </div>
+</div>
+
+<div class="table-card-custom">
+    <div class="table-responsive">
+        <table class="table-custom">
+            <thead>
+                <tr>
+                    <th style="width: 2.5rem;">
+                        <input class="form-check-input" type="checkbox" data-watch-all aria-label="Select all running computers">
+                    </th>
+                    <th>Name</th>
+                    <th>User</th>
+                    <th>Status</th>
+                    <th>Region</th>
+                    <th class="text-center">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for desktop in desktops %}
+                <tr>
+                    <td>
+                        <input class="form-check-input" type="checkbox" data-watch-select value="{{ desktop.pk }}"
+                               aria-label="Select {{ desktop.name|default:'computer' }}"
+                               {% if desktop.status != 'Running' %}disabled title="Start this computer first"{% endif %}>
+                    </td>
+                    <td>
+                        <div class="table-user-name">{{ desktop.name|default:"Untitled" }}</div>
+                        <div class="table-user-sub">{{ desktop.vm_id|default:"No cloud ID yet" }}</div>
+                    </td>
+                    <td>{{ desktop.user|default:"Unassigned" }}</td>
+                    <td>
+                        <span class="badge-table {% if desktop.status == 'Running' %}success{% elif desktop.status == 'Error' %}failed{% else %}pending{% endif %}">
+                            {{ desktop.get_status_display }}
+                        </span>
+                    </td>
+                    <td>{{ desktop.region|default:"-" }}</td>
+                    <td class="text-center">
+                        {% if desktop.status == "Running" %}
+                        <a class="table-btn-action table-btn-detail" href="{% url 'view_dashboards:desktop_monitor' desktop.pk %}" title="Monitor">
+                            <i class="bi bi-camera-video"></i>
+                        </a>
+                        {% else %}
+                        <span class="text-muted-green small">Start first</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="6" class="text-center py-4">
+                        <p class="mb-0">
+                            {% if is_leadership and not is_superadmin %}
+                                No computers under this leadership account yet.
+                            {% else %}
+                                No cloud computers to monitor yet.
+                            {% endif %}
+                        </p>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    var boxes = Array.prototype.slice.call(document.querySelectorAll("[data-watch-select]"));
+    var all = document.querySelector("[data-watch-all]");
+    var btn = document.querySelector("[data-watch-selected]");
+    var status = document.querySelector("[data-watch-status]");
+    if (!btn) return;
+    var max = parseInt(btn.getAttribute("data-max") || "4", 10) || 4;
+    var liveUrl = btn.getAttribute("data-live-url") || "";
+
+    function enabledBoxes() {
+        return boxes.filter(function (box) { return !box.disabled; });
+    }
+
+    function selected() {
+        return enabledBoxes().filter(function (box) { return box.checked; }).map(function (box) { return box.value; });
+    }
+
+    function sync() {
+        var ids = selected();
+        var enabled = enabledBoxes();
+        btn.disabled = ids.length === 0;
+        if (all) {
+            all.disabled = enabled.length === 0;
+            all.checked = enabled.length > 0 && ids.length === enabled.length;
+            all.indeterminate = ids.length > 0 && ids.length < enabled.length;
+        }
+        if (status) {
+            if (!enabled.length) status.textContent = "No running computers";
+            else if (!ids.length) status.textContent = enabled.length + " running";
+            else status.textContent = ids.length + " selected (max " + max + ")";
+        }
+    }
+
+    boxes.forEach(function (box) {
+        box.addEventListener("change", function () {
+            var ids = selected();
+            if (ids.length > max) {
+                box.checked = false;
+                if (status) status.textContent = "Choose at most " + max + " computers";
+                return;
+            }
+            sync();
+        });
+    });
+    if (all) {
+        all.addEventListener("change", function () {
+            var enabled = enabledBoxes().slice(0, max);
+            enabledBoxes().forEach(function (box) { box.checked = false; });
+            if (all.checked) {
+                enabled.forEach(function (box) { box.checked = true; });
+            }
+            sync();
+        });
+    }
+    btn.addEventListener("click", function () {
+        var ids = selected().slice(0, max);
+        if (!ids.length || !liveUrl) return;
+        window.location.href = liveUrl + (liveUrl.indexOf("?") >= 0 ? "&" : "?") + "ids=" + ids.join(",");
+    });
+    sync();
+})();
+</script>
+{% endblock %}

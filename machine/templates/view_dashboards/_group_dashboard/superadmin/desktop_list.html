@@ -5,17 +5,21 @@
     <div>
         <h1 class="page-title">Desktops</h1>
         <p class="page-subtitle">Virtual machines recorded in this workspace.</p>
-        <p class="small text-muted-green mb-0">To lock Secure DNS, make sure the desktop is running first. Then tick it and click Lock Secure DNS.</p>
+        <p class="small text-muted-green mb-0">Tick running computers, then Lock Secure DNS or Force stop. Force stop waits 5 minutes, then turns the computer off so screen recording can finish uploading. Stopped computers cannot be selected.</p>
     </div>
     <div class="d-flex flex-wrap align-items-center gap-2">
-        <span class="small text-muted-green" data-dns-status></span>
-        <button class="btn btn-outline-dark btn-sm" type="button" disabled
+        <span class="small text-muted-green" data-bulk-status></span>
+        <button class="btn btn-warning btn-sm" type="button" disabled
                 data-dns-lock data-url-template="{% url 'view_dashboards:desktop_lock_secure_dns' 0 %}">Lock Secure DNS</button>
+        <button class="btn btn-danger btn-sm" type="button" disabled
+                data-force-stop
+                data-url-template="{% url 'view_dashboards:desktop_schedule_stop' 0 %}"
+                data-cancel-url-template="{% url 'view_dashboards:desktop_cancel_scheduled_stop' 0 %}">Force stop</button>
         <form method="post" action="{% url 'view_dashboards:desktop_sync' %}">
             {% csrf_token %}
-            <button class="btn btn-outline-dark btn-sm" type="submit">Sync from Alibaba</button>
+            <button class="btn btn-warning btn-sm" type="submit">Sync from Alibaba</button>
         </form>
-        <a class="btn btn-dark btn-sm" href="{% url 'view_dashboards:desktop_create' %}">Create virtual machine</a>
+        <a class="btn btn-success btn-sm" href="{% url 'view_dashboards:desktop_create' %}">Create virtual machine</a>
     </div>
 </div>
 
@@ -38,7 +42,7 @@
             <thead>
                 <tr>
                     <th style="width: 2.5rem;">
-                        <input class="form-check-input" type="checkbox" data-dns-all aria-label="Select all running computers">
+                        <input class="form-check-input" type="checkbox" data-bulk-all aria-label="Select all running computers">
                     </th>
                     <th>Name</th>
                     <th>User</th>
@@ -53,9 +57,9 @@
                 {% for desktop in desktops %}
                 <tr>
                     <td>
-                        <input class="form-check-input" type="checkbox" data-dns-select value="{{ desktop.pk }}"
+                        <input class="form-check-input" type="checkbox" data-bulk-select value="{{ desktop.pk }}"
                                aria-label="Select {{ desktop.name|default:'computer' }}"
-                               {% if desktop.status != 'Running' %}disabled title="Start this computer first to lock Secure DNS"{% endif %}>
+                               {% if desktop.status != 'Running' %}disabled title="Start this computer first"{% endif %}>
                     </td>
                     <td>
                         <div class="table-user-name">{{ desktop.name|default:"Untitled" }}</div>
@@ -67,6 +71,12 @@
                             {{ desktop.get_status_display }}
                         </span>
                         <div class="text-muted-green small mt-1" data-desktop-note="{{ desktop.pk }}"{% if not desktop.status_detail and desktop.status != 'Upgrading' and desktop.status != 'Updating' %} style="display: none;"{% endif %}>{% if desktop.status_detail %}{{ desktop.status_detail }}{% else %}Updating. Wait before changing specifications again.{% endif %}</div>
+                        <div class="small mt-1" data-scheduled-stop="{{ desktop.pk }}"
+                             data-due="{% if desktop.scheduled_stop_at %}{{ desktop.scheduled_stop_at|date:'c' }}{% endif %}"
+                             {% if not desktop.scheduled_stop_at %}hidden{% endif %}>
+                            <span class="text-muted-green" data-scheduled-label>Force stop in 5:00</span>
+                            <button class="btn btn-danger btn-sm py-0 px-2 align-baseline ms-1" type="button" data-cancel-stop value="{{ desktop.pk }}">Cancel</button>
+                        </div>
                         <div class="progress mt-2" data-desktop-bar="{{ desktop.pk }}" style="height: 6px;{% if desktop.status not in busy_statuses %} display: none;{% endif %}">
                             <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" style="width: 100%; background-color: #072F1F;"></div>
                         </div>
@@ -91,9 +101,9 @@
                         {% if desktop.network_label %}<div class="table-user-sub">{{ desktop.network_label }}</div>{% endif %}
                     </td>
                     <td class="text-center">
-                        {% if desktop.user.profile.eds_end_user_id %}
-                        <button class="table-btn-action border-0 bg-transparent" type="button" title="Copy sign-in info for {{ desktop.user }}"
-                                data-copy-signin data-office-network="{{ desktop.directory_id }}" data-username="{{ desktop.user.profile.eds_end_user_id }}">
+                        {% if desktop.user %}
+                        <button class="table-btn-action border-0 bg-transparent" type="button" title="Copy dashboard sign-in for {{ desktop.user }}"
+                                data-copy-signin data-username="{{ desktop.user.username }}">
                             <i class="bi bi-clipboard"></i>
                         </button>
                         {% endif %}
@@ -115,7 +125,7 @@
                 <tr>
                     <td colspan="8" class="text-center py-4">
                         <p class="mb-2">No virtual machines yet.</p>
-                        <a class="btn btn-dark btn-sm" href="{% url 'view_dashboards:desktop_create' %}">Create a virtual machine</a>
+                        <a class="btn btn-success btn-sm" href="{% url 'view_dashboards:desktop_create' %}">Create a virtual machine</a>
                     </td>
                 </tr>
                 {% endfor %}
@@ -150,13 +160,26 @@
 <script>
 (function () {
     var bars = document.querySelectorAll("[data-desktop-bar]");
+    var scheduled = document.querySelectorAll("[data-scheduled-stop]:not([hidden])");
     var busy = Array.prototype.some.call(bars, function (bar) { return bar.style.display !== "none"; });
-    if (!busy) return;
+    var waitingStop = scheduled.length > 0;
+    if (!busy && !waitingStop) return;
     var tries = 0;
     function badgeClass(status) {
         if (status === "Running") return "success";
         if (status === "Error") return "failed";
         return "pending";
+    }
+    function setScheduled(row) {
+        var box = document.querySelector('[data-scheduled-stop="' + row.id + '"]');
+        if (!box) return;
+        if (row.scheduled_stop_at) {
+            box.hidden = false;
+            box.setAttribute("data-due", row.scheduled_stop_at);
+        } else {
+            box.hidden = true;
+            box.setAttribute("data-due", "");
+        }
     }
     function tick() {
         fetch("{% url 'view_dashboards:desktop_progress' %}", {headers: {"Accept": "application/json"}})
@@ -183,21 +206,22 @@
                             note.style.display = "none";
                         }
                     }
+                    setScheduled(row);
                     if (row.busy) stillBusy = true;
                 });
                 tries += 1;
-                if (!stillBusy) {
+                if (!stillBusy && !payload.waiting_stop) {
                     window.location.reload();
                     return;
                 }
-                if (tries < 150) setTimeout(tick, 8000);
+                if (tries < 400) setTimeout(tick, stillBusy ? 8000 : 15000);
             })
             .catch(function () {
-                if (tries < 150) setTimeout(tick, 8000);
                 tries += 1;
+                if (tries < 400) setTimeout(tick, 8000);
             });
     }
-    setTimeout(tick, 8000);
+    setTimeout(tick, busy ? 8000 : 5000);
 })();
 </script>
 <script>
@@ -226,28 +250,20 @@
     setTimeout(tick, 4000);
 })();
 </script>
-{{ wuying_download_url|json_script:"wuying-download-url" }}
-{{ wuying_web_url|json_script:"wuying-web-url" }}
 <script>
 document.querySelectorAll("[data-copy-signin]").forEach(function (button) {
     button.addEventListener("click", function () {
-        var read = function (id) { return JSON.parse(document.getElementById(id).textContent); };
+        var loginUrl = window.location.origin + "{% url 'view_dashboards:login' %}";
         var lines = [
             "Your virtual machine is ready.",
-            "1. Download the Wuying app: " + read("wuying-download-url"),
-            "   Or open it in a browser: " + read("wuying-web-url"),
-            "2. Choose 企业版 & 商业版 (Enterprise).",
-            "3. Office network ID: " + button.dataset.officeNetwork,
+            "1. Open the dashboard: " + loginUrl,
+            "2. Username: " + (button.dataset.username || ""),
+            "3. Password: the one your admin gave you.",
+            "4. Open My computer, turn it on, then open it in the browser.",
         ];
-        if (button.dataset.username) {
-            lines.push("4. Username: " + button.dataset.username);
-            lines.push("5. Password: the one your admin gave you (shown once when created or reset).");
-        } else {
-            lines.push("4. Sign in with the username and password your admin gave you.");
-        }
         var original = button.innerHTML;
         navigator.clipboard.writeText(lines.join("\n")).then(function () {
-            button.innerHTML = button.dataset.username ? '<i class="bi bi-check2"></i>' : "Copied";
+            button.innerHTML = '<i class="bi bi-check2"></i>';
             setTimeout(function () { button.innerHTML = original; }, 1500);
         });
     });
@@ -256,13 +272,15 @@ document.querySelectorAll("[data-copy-signin]").forEach(function (button) {
 <script>
 (function () {
     var lockBtn = document.querySelector("[data-dns-lock]");
-    if (!lockBtn) return;
-    var statusEl = document.querySelector("[data-dns-status]");
-    var allBox = document.querySelector("[data-dns-all]");
-    var boxes = Array.prototype.slice.call(document.querySelectorAll("[data-dns-select]"));
-    var urlTemplate = lockBtn.getAttribute("data-url-template") || "";
+    var stopBtn = document.querySelector("[data-force-stop]");
+    if (!lockBtn && !stopBtn) return;
+    var statusEl = document.querySelector("[data-bulk-status]");
+    var allBox = document.querySelector("[data-bulk-all]");
+    var boxes = Array.prototype.slice.call(document.querySelectorAll("[data-bulk-select]"));
     var tokenEl = document.querySelector("[name=csrfmiddlewaretoken]");
     var token = tokenEl ? tokenEl.value : "";
+    var busy = false;
+    var cancelUrlTemplate = stopBtn ? (stopBtn.getAttribute("data-cancel-url-template") || "") : "";
 
     function enabledBoxes() {
         return boxes.filter(function (b) { return !b.disabled; });
@@ -273,12 +291,19 @@ document.querySelectorAll("[data-copy-signin]").forEach(function (button) {
     function refresh() {
         var checked = checkedBoxes();
         var enabled = enabledBoxes();
-        lockBtn.disabled = checked.length === 0;
-        lockBtn.textContent = checked.length ? "Lock Secure DNS (" + checked.length + ")" : "Lock Secure DNS";
+        var count = checked.length;
+        if (lockBtn) {
+            lockBtn.disabled = busy || count === 0;
+            lockBtn.textContent = count ? "Lock Secure DNS (" + count + ")" : "Lock Secure DNS";
+        }
+        if (stopBtn) {
+            stopBtn.disabled = busy || count === 0;
+            stopBtn.textContent = count ? "Force stop (" + count + ")" : "Force stop";
+        }
         if (allBox) {
-            allBox.checked = enabled.length > 0 && checked.length === enabled.length;
-            allBox.indeterminate = checked.length > 0 && checked.length < enabled.length;
-            allBox.disabled = enabled.length === 0;
+            allBox.checked = enabled.length > 0 && count === enabled.length;
+            allBox.indeterminate = count > 0 && count < enabled.length;
+            allBox.disabled = busy || enabled.length === 0;
         }
     }
     boxes.forEach(function (b) { b.addEventListener("change", refresh); });
@@ -289,25 +314,52 @@ document.querySelectorAll("[data-copy-signin]").forEach(function (button) {
         });
     }
 
-    lockBtn.addEventListener("click", function () {
-        var selected = checkedBoxes();
-        if (!selected.length) return;
-        var question = "Lock Secure DNS on " + selected.length + " computer(s)? "
-            + "Users must close and reopen Chrome and Edge once afterwards.";
-        if (!window.confirm(question)) return;
+    function formatRemain(ms) {
+        var total = Math.max(0, Math.ceil(ms / 1000));
+        var m = Math.floor(total / 60);
+        var s = total % 60;
+        return m + ":" + (s < 10 ? "0" : "") + s;
+    }
+    function updateCountdowns() {
+        document.querySelectorAll("[data-scheduled-stop]").forEach(function (box) {
+            if (box.hidden) return;
+            var due = box.getAttribute("data-due") || "";
+            var label = box.querySelector("[data-scheduled-label]");
+            if (!label || !due) return;
+            var remain = new Date(due).getTime() - Date.now();
+            if (isNaN(remain)) return;
+            if (remain <= 0) {
+                label.textContent = "Force stop due…";
+                return;
+            }
+            label.textContent = "Force stop in " + formatRemain(remain);
+        });
+    }
+    setInterval(updateCountdowns, 1000);
+    updateCountdowns();
 
-        lockBtn.disabled = true;
-        var done = 0;
+    function runBulk(options) {
+        var selected = checkedBoxes();
+        if (!selected.length || busy) return;
+        if (!window.confirm(options.confirm(selected.length))) return;
+
+        busy = true;
+        refresh();
         var ok = 0;
         var failed = [];
         var index = 0;
+        var urlTemplate = options.urlTemplate || "";
 
         function next() {
             if (index >= selected.length) {
-                var summary = ok + " locked.";
+                var summary = ok + " " + options.doneWord + ".";
                 if (failed.length) summary += " " + failed.length + " failed: " + failed.join("; ");
                 if (statusEl) statusEl.textContent = summary;
+                busy = false;
                 refresh();
+                if (options.reloadOnSuccess && ok) {
+                    setTimeout(function () { window.location.reload(); }, 800);
+                }
                 return;
             }
             var box = selected[index];
@@ -315,7 +367,7 @@ document.querySelectorAll("[data-copy-signin]").forEach(function (button) {
             var nameEl = row ? row.querySelector(".table-user-name") : null;
             var name = nameEl ? nameEl.textContent.trim() : "computer";
             index += 1;
-            if (statusEl) statusEl.textContent = "Locking " + index + " of " + selected.length + "…";
+            if (statusEl) statusEl.textContent = options.progress(index, selected.length);
             var url = urlTemplate.replace("/0/", "/" + box.value + "/");
             fetch(url, {
                 method: "POST",
@@ -326,18 +378,84 @@ document.querySelectorAll("[data-copy-signin]").forEach(function (button) {
                     if (response.ok && payload.ok) {
                         ok += 1;
                         box.checked = false;
+                        if (options.onRowOk) options.onRowOk(box, row, payload);
                     } else {
                         failed.push(name + ": " + (payload.detail || "failed"));
                     }
                 });
             }).catch(function () {
                 failed.push(name + ": network error");
-            }).then(function () {
-                done += 1;
-                next();
-            });
+            }).then(next);
         }
         next();
+    }
+
+    if (lockBtn) {
+        lockBtn.addEventListener("click", function () {
+            runBulk({
+                urlTemplate: lockBtn.getAttribute("data-url-template") || "",
+                confirm: function (n) {
+                    return "Lock Secure DNS on " + n + " computer(s)? "
+                        + "Users must close and reopen Chrome and Edge once afterwards.";
+                },
+                progress: function (i, n) { return "Locking " + i + " of " + n + "…"; },
+                doneWord: "locked"
+            });
+        });
+    }
+    if (stopBtn) {
+        stopBtn.addEventListener("click", function () {
+            runBulk({
+                urlTemplate: stopBtn.getAttribute("data-url-template") || "",
+                confirm: function (n) {
+                    return "Schedule force stop for " + n + " computer(s)? "
+                        + "Each one stays on for 5 minutes so screen recording can finish uploading, then turns off.";
+                },
+                progress: function (i, n) { return "Scheduling " + i + " of " + n + "…"; },
+                doneWord: "scheduled",
+                onRowOk: function (box, row, payload) {
+                    if (!row) return;
+                    var sched = row.querySelector("[data-scheduled-stop]");
+                    if (!sched) return;
+                    sched.hidden = false;
+                    if (payload && payload.scheduled_stop_at) {
+                        sched.setAttribute("data-due", payload.scheduled_stop_at);
+                    }
+                    updateCountdowns();
+                }
+            });
+        });
+    }
+
+    document.querySelectorAll("[data-cancel-stop]").forEach(function (button) {
+        button.addEventListener("click", function () {
+            var pk = button.value;
+            if (!pk || !cancelUrlTemplate) return;
+            var url = cancelUrlTemplate.replace("/0/", "/" + pk + "/");
+            button.disabled = true;
+            fetch(url, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: {"X-CSRFToken": token, "Accept": "application/json"}
+            }).then(function (response) {
+                return response.json().catch(function () { return {}; }).then(function (payload) {
+                    if (response.ok && payload.ok) {
+                        var box = document.querySelector('[data-scheduled-stop="' + pk + '"]');
+                        if (box) {
+                            box.hidden = true;
+                            box.setAttribute("data-due", "");
+                        }
+                        if (statusEl) statusEl.textContent = payload.detail || "Cancelled.";
+                    } else if (statusEl) {
+                        statusEl.textContent = payload.detail || "Could not cancel.";
+                    }
+                });
+            }).catch(function () {
+                if (statusEl) statusEl.textContent = "Could not cancel.";
+            }).then(function () {
+                button.disabled = false;
+            });
+        });
     });
     refresh();
 })();

@@ -1,0 +1,77 @@
+{% extends "view_dashboards/base.html" %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Leadership</h1>
+        <p class="page-subtitle">{{ leaderships|length }} leadership account{{ leaderships|length|pluralize }}. Each one owns its own desktops and workers.</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-success btn-sm" href="{% url 'view_dashboards:leadership_create' %}">Create leadership</a>
+    </div>
+</div>
+
+{% if leadership_password_once %}
+<div class="alert alert-warning" role="status">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div>
+            <strong>Copy this leadership password now</strong> for {{ leadership_password_once.label }}
+            ({{ leadership_password_once.username }}). It will not be shown again.
+            <div class="mt-1"><code data-once-password>{{ leadership_password_once.password }}</code></div>
+        </div>
+        <button class="btn btn-success btn-sm" type="button" data-copy-text="{{ leadership_password_once.password }}">Copy password</button>
+    </div>
+</div>
+{% endif %}
+
+<div class="table-card-custom">
+    <div class="p-3"><h2 class="h5 mb-0">Leadership accounts</h2></div>
+    <div class="table-responsive">
+        <table class="table-custom">
+            <thead>
+                <tr>
+                    <th>Leadership</th>
+                    <th>Login</th>
+                    <th>Desktops</th>
+                    <th>Status</th>
+                    <th class="text-center">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in leaderships %}
+                <tr>
+                    <td>{{ row.display_name|default:row.user.username }}</td>
+                    <td>{{ row.user.username }}</td>
+                    <td>{{ row.desktop_count }}</td>
+                    <td>{% if row.is_active %}Active{% else %}Off{% endif %}</td>
+                    <td class="text-center">
+                        <a class="table-btn-action" href="{% url 'view_dashboards:leadership_update' row.pk %}" title="Edit permissions">
+                            <i class="bi bi-sliders"></i>
+                        </a>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="5" class="text-center py-4">No leadership accounts yet.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock content %}
+
+{% block extra_js %}
+<script>
+document.querySelectorAll("[data-copy-text]").forEach(function (button) {
+    button.addEventListener("click", function () {
+        var text = button.getAttribute("data-copy-text") || "";
+        navigator.clipboard.writeText(text).then(function () {
+            var original = button.textContent;
+            button.textContent = "Copied";
+            setTimeout(function () { button.textContent = original; }, 1200);
+        });
+    });
+});
+</script>
+{% endblock extra_js %}

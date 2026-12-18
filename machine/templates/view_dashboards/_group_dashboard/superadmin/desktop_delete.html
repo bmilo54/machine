@@ -39,8 +39,8 @@
     <form method="post" class="d-flex gap-2 mt-4">
         {% csrf_token %}
         {{ form }}
-        <button class="btn btn-outline-danger" type="submit">Delete</button>
-        <a class="btn btn-outline-secondary" href="{% url 'view_dashboards:desktop_detail' desktop.pk %}">Cancel</a>
+        <button class="btn btn-danger" type="submit">Delete</button>
+        <a class="btn btn-danger" href="{% url 'view_dashboards:desktop_detail' desktop.pk %}">Cancel</a>
     </form>
 </div>
 {% endblock content %}
