@@ -166,7 +166,7 @@
         </div>
     </div>
     <div class="connect-stage" id="connect-stage">
-        <iframe id="session-iframe" title="{{ computer.name|default:'My computer' }}" allow="clipboard-read; clipboard-write; fullscreen; microphone; camera; autoplay"></iframe>
+        <iframe id="session-iframe" title="{{ computer.name|default:'My computer' }}" allow="clipboard-read; clipboard-write; fullscreen; microphone *; camera *; autoplay"></iframe>
         {% if sdk_ready %}
         <div class="connect-notice" data-state="loading">
             <span class="connect-spinner" aria-hidden="true"></span>
