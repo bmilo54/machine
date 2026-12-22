@@ -10,6 +10,13 @@
 
 <div class="card">
     <ol class="mb-0">
+        {% if can_networking_view %}
+        <li class="mb-4">
+            <strong>See the office networks you can use.</strong>
+            <p class="mb-1">Network lists the office networks in the regions you selected, and the bandwidth plan the superadmin set. You can look, but you cannot change the plan.</p>
+            <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:lead_network_list' %}"><i class="bi bi-wifi" aria-hidden="true"></i> Open Network</a>
+        </li>
+        {% endif %}
         {% if can_regions_view %}
         <li class="mb-4">
             <strong>Choose the regions you use.</strong>

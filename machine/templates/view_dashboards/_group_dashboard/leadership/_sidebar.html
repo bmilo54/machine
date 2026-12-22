@@ -15,6 +15,14 @@
             </a>
         </li>
         {% endif %}
+        {% if can_networking_view %}
+        <li class="sidebar-menu-item">
+            <a href="{% url 'view_dashboards:lead_network_list' %}" class="sidebar-menu-link {% if main_nav == 'network' %}active{% endif %}" title="Network">
+                <i class="bi bi-wifi"></i>
+                <span>Network</span>
+            </a>
+        </li>
+        {% endif %}
         {% if can_regions_view %}
         <li class="sidebar-menu-item">
             <a href="{% url 'view_dashboards:lead_region_list' %}" class="sidebar-menu-link {% if main_nav == 'regions' %}active{% endif %}" title="Regions">

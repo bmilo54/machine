@@ -1,0 +1,68 @@
+{% extends "view_dashboards/base.html" %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <a class="text-muted-green small d-inline-flex align-items-center gap-1 mb-2" href="{% url 'view_dashboards:lead_network_list' %}">
+            <i class="bi bi-arrow-left" aria-hidden="true"></i> Network
+        </a>
+        <h1 class="page-title">{{ page_title }}</h1>
+        <p class="page-subtitle">{{ page_subtitle }}</p>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-lg-5">
+        <div class="table-card-custom p-3">
+            <h2 class="h5 mb-3">Office network</h2>
+            <dl class="row mb-0">
+                <dt class="col-5">Region</dt>
+                <dd class="col-7">{{ region_label }}</dd>
+                <dt class="col-5">Status</dt>
+                <dd class="col-7">{{ network.status|default:"-" }}</dd>
+                <dt class="col-5">Bandwidth</dt>
+                <dd class="col-7">
+                    {{ bandwidth.label }}
+                    {% if bandwidth_error %}
+                    <div class="text-muted-green small">Could not read the plan from Alibaba.</div>
+                    {% elif bandwidth.updating %}
+                    <div class="text-muted-green small">Updating…</div>
+                    {% endif %}
+                    <div class="text-muted-green small">Set by the superadmin. Every computer in this office network shares it.</div>
+                </dd>
+                <dt class="col-5">Your computers</dt>
+                <dd class="col-7">{{ network_desktops|length }}</dd>
+            </dl>
+        </div>
+    </div>
+    <div class="col-lg-7">
+        <div class="table-card-custom">
+            <div class="p-3"><h2 class="h5 mb-0">Your computers here</h2></div>
+            <div class="table-responsive">
+                <table class="table-custom">
+                    <thead>
+                        <tr>
+                            <th>Desktop</th>
+                            <th>Status</th>
+                            <th>User</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for desktop in network_desktops %}
+                        <tr>
+                            <td><a href="{% url 'view_dashboards:lead_desktop_detail' desktop.pk %}">{{ desktop.name|default:desktop.vm_id }}</a></td>
+                            <td>{{ desktop.get_status_display }}</td>
+                            <td>{{ desktop.user|default:"Unassigned" }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="3" class="text-muted-green">None of your computers are on this office network.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

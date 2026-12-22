@@ -1,0 +1,60 @@
+{% extends "view_dashboards/base.html" %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">{{ page_title }}</h1>
+        <p class="page-subtitle">{{ page_subtitle }}</p>
+    </div>
+</div>
+
+<div class="table-card-custom">
+    <div class="table-responsive">
+        <table class="table-custom">
+            <thead>
+                <tr>
+                    <th>Office network</th>
+                    <th>Region</th>
+                    <th>Status</th>
+                    <th>Your computers</th>
+                    <th>Bandwidth</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in network_rows %}
+                <tr>
+                    <td>
+                        <a class="table-user-name text-decoration-none" href="{% url 'view_dashboards:lead_network_detail' row.network.pk %}">
+                            {{ row.network.display_name }}
+                        </a>
+                        <div class="table-user-sub">{{ row.network.directory_id }}</div>
+                    </td>
+                    <td>{{ row.region_label }}</td>
+                    <td>
+                        <span class="badge-table {% if row.network.status == 'REGISTERED' or row.network.status == 'Active' %}success{% elif row.network.status == 'Missing' %}failed{% else %}pending{% endif %}">
+                            {{ row.network.status|default:"-" }}
+                        </span>
+                    </td>
+                    <td>{{ row.computers }}</td>
+                    <td>
+                        <div>{{ row.bandwidth.label }}</div>
+                        {% if row.bandwidth_error %}
+                        <div class="table-user-sub">Could not read plan</div>
+                        {% elif row.bandwidth.updating %}
+                        <div class="table-user-sub">Updating…</div>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="5" class="text-center py-5">
+                        <p class="mb-1 fw-semibold">No office network in your regions</p>
+                        <p class="small text-muted-green mb-0">Choose a region on the Regions page first. If that region has no office network, ask the superadmin.</p>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

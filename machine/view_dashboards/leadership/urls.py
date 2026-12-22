@@ -19,6 +19,10 @@ from view_dashboards.leadership.history_views import (
     LeadershipActivityListView,
     LeadershipSignInHistoryView,
 )
+from view_dashboards.leadership.network_views import (
+    LeadershipNetworkDetailView,
+    LeadershipNetworkListView,
+)
 from view_dashboards.leadership.region_views import LeadershipRegionView
 from view_dashboards.leadership.views import (
     CompanyCreateView,
@@ -41,6 +45,8 @@ urlpatterns = [
     path(r"leadership/create/", LeadershipCreateView.as_view(), name="leadership_create"),
     path(r"leadership/<int:pk>/edit/", LeadershipUpdateView.as_view(), name="leadership_update"),
     path(r"lead/regions/", LeadershipRegionView.as_view(), name="lead_region_list"),
+    path(r"lead/network/", LeadershipNetworkListView.as_view(), name="lead_network_list"),
+    path(r"lead/network/<int:pk>/", LeadershipNetworkDetailView.as_view(), name="lead_network_detail"),
     path(r"lead/desktops/", LeadershipDesktopListView.as_view(), name="lead_desktop_list"),
     path(r"lead/desktops/create/", LeadershipDesktopCreateView.as_view(), name="lead_desktop_create"),
     path(r"lead/desktops/progress/", LeadershipDesktopProgressView.as_view(), name="lead_desktop_progress"),
