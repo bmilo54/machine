@@ -766,45 +766,76 @@ def leadership_desktop_policy_id(leadership, network):
     return desktop_policy_id(region_id)
 
 
+def leadership_policy_choices(region):
+    """Recording policies a leadership may pick. Hide per-computer and other leadership clones."""
+    with in_region(region.region_id):
+        groups = describe_policy_groups()
+    choices = []
+    for policy_id, name in groups:
+        label = name or policy_id
+        if label.startswith("sites-") or label.startswith("lead-"):
+            continue
+        choices.append((policy_id, label))
+    return choices
+
+
 def leadership_region_website_access(leadership, region):
-    """Current website list for this leadership in this region."""
+    """Current recording policy and website list for this leadership in this region."""
     row = leadership_region_policy_row(leadership, region)
     policy_id = (row.policy_group_id if row else "") or region.policy_group_id or desktop_policy_id(region.region_id)
+    source_id = ""
+    if row and row.source_policy_group_id:
+        source_id = row.source_policy_group_id
+    else:
+        source_id = region.policy_group_id or desktop_policy_id(region.region_id)
     with in_region(region.region_id):
         policy = describe_policy(policy_id)
     access = website_access(policy)
     access["own_list"] = bool(row and row.policy_group_id)
     access["policy_id"] = policy_id
+    access["source_policy_id"] = source_id
     return access
 
 
-def save_leadership_region_websites(leadership, region, mode, domains):
-    """Copy the region policy for this leadership, then apply the list to their computers in that region.
+def save_leadership_region_websites(leadership, region, mode, domains, source_policy_id=""):
+    """Copy the chosen recording policy for this leadership, then apply websites to their computers.
 
     Computers that already have their own list, set on that computer, are left alone.
     The shared region policy used by other accounts is not changed.
     """
-    source_id = region.policy_group_id or desktop_policy_id(region.region_id)
+    source_id = (source_policy_id or "").strip() or region.policy_group_id or desktop_policy_id(region.region_id)
     with in_region(region.region_id):
         source = describe_policy(source_id)
     if source is None:
-        raise AlibabaApiError("Alibaba did not return the policy for this region.")
-    if (source.get("PolicyGroupType") or "") == "SYSTEM":
+        raise AlibabaApiError("Alibaba did not return that recording policy.")
+    source_is_system = (source.get("PolicyGroupType") or "") == "SYSTEM"
+    if source_is_system and mode != "off":
         raise AlibabaApiError(
-            "Alibaba's built-in policy cannot take a website list. Ask the superadmin to choose a custom policy for this region first."
+            "Alibaba's built-in policy cannot take a website list. Choose a custom recording policy first."
         )
 
     row = leadership_region_policy_row(leadership, region)
     policy_id = (row.policy_group_id if row else "") or ""
     policy = None
+    old_policy_id = policy_id
+    old_resource = ""
     if policy_id:
         with in_region(region.region_id):
             policy = describe_policy(policy_id)
         if policy is None:
             policy_id = ""
+        else:
+            old_resource = policy.get("ResourceRegionId") or ""
 
-    if not policy_id:
-        name = "lead-{}-{}".format(leadership.pk, (region.region_id or "region").replace("-", ""))[:32]
+    stored_source = (row.source_policy_group_id if row else "") or ""
+    if row and not stored_source:
+        stored_source = region.policy_group_id or desktop_policy_id(region.region_id)
+    source_changed = (not row) or stored_source != source_id
+    if source_is_system:
+        policy_id = source_id
+        policy = source
+    elif not policy_id or source_changed:
+        name = "lead-{}-{}".format(leadership.pk, (source_id or region.region_id or "policy").replace("-", "")[-16:])[:32]
         with in_region(region.region_id):
             policy_id = clone_policy(source, name)
             policy = describe_policy(policy_id)
@@ -814,21 +845,21 @@ def save_leadership_region_websites(leadership, region, mode, domains):
                 discard_policy(policy_id, (policy or source).get("ResourceRegionId") or "")
                 raise
             policy = describe_policy(policy_id) or policy
-        LeadershipRegionPolicy.objects.update_or_create(
-            leadership=leadership,
-            region=region,
-            defaults={
-                "policy_group_id": policy_id,
-                "policy_group_name": (policy or {}).get("Name") or name,
-            },
-        )
     else:
         with in_region(region.region_id):
             set_website_access(policy_id, mode, domains)
             policy = describe_policy(policy_id) or policy
-        if row is not None and policy:
-            row.policy_group_name = policy.get("Name") or row.policy_group_name
-            row.save(update_fields=["policy_group_name", "modified"])
+
+    LeadershipRegionPolicy.objects.update_or_create(
+        leadership=leadership,
+        region=region,
+        defaults={
+            "policy_group_id": policy_id,
+            "policy_group_name": (policy or {}).get("Name") or policy_id,
+            "source_policy_group_id": source_id,
+            "source_policy_group_name": source.get("Name") or source_id,
+        },
+    )
 
     resource_region = (policy or source).get("ResourceRegionId") or ""
     updated = []
@@ -844,6 +875,10 @@ def save_leadership_region_websites(leadership, region, mode, domains):
             if current == policy_id:
                 updated.append(vm)
                 continue
+            if current and current == old_policy_id:
+                assign_desktop_policy(vm, policy_id, resource_region)
+                updated.append(vm)
+                continue
             with in_region(vm.region):
                 current_policy = describe_policy(current) if current else None
             if current and not policy_is_shared(vm, current, current_policy):
@@ -853,6 +888,12 @@ def save_leadership_region_websites(leadership, region, mode, domains):
             updated.append(vm)
         except AlibabaApiError as exc:
             failed.append((vm, str(exc)))
+    still_used = (
+        CloudRegion.objects.filter(policy_group_id=old_policy_id).exists()
+        or LeadershipRegionPolicy.objects.filter(policy_group_id=old_policy_id).exists()
+    )
+    if old_policy_id and old_policy_id != policy_id and not still_used:
+        discard_policy(old_policy_id, old_resource)
     return updated, skipped, failed
 
 

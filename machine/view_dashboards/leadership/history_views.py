@@ -5,7 +5,7 @@ from django.utils import timezone
 from django.views.generic import ListView
 from django.views.generic.base import TemplateView
 
-from apps.profiles.org import leadership_activity, leadership_desktops, leadership_worker_users
+from apps.profiles.org import cloud_id_from_user_param, leadership_activity, leadership_desktops, leadership_worker_users
 from apps.virtuals.models import ActivityLog
 from core.mixins import LeadershipRequiredMixin
 from view_api.views import (
@@ -27,19 +27,21 @@ class LeadershipSignInHistoryView(LeadershipRequiredMixin, TemplateView):
         days = self.request.GET.get("days", "7")
         if days not in ("7", "30"):
             days = "7"
-        selected_user = (self.request.GET.get("user") or "").strip()
         workers = list(
             leadership_worker_users(self.leadership)
             .exclude(profile__eds_end_user_id__isnull=True)
             .exclude(profile__eds_end_user_id="")
             .select_related("profile")
-            .order_by("profile__eds_end_user_id")
+            .order_by("username")
+        )
+        selected_user_pk, selected_user = cloud_id_from_user_param(
+            self.request.GET.get("user"),
+            [account.profile for account in workers],
         )
         known_ids = {account.profile.eds_end_user_id for account in workers}
-        if selected_user and selected_user not in known_ids:
-            selected_user = ""
         context["days"] = days
         context["selected_user"] = selected_user
+        context["selected_user_pk"] = selected_user_pk
         context["wuying_users"] = workers
         context["signin_error"] = ""
         context["signin_events"] = []

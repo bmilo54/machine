@@ -59,7 +59,7 @@
                 <tr>
                     <th>Region</th>
                     <th>Office networks</th>
-                    <th>Websites</th>
+                    <th>Policy</th>
                 </tr>
             </thead>
             <tbody>
@@ -80,7 +80,7 @@
                         {% endfor %}
                     </td>
                     <td>
-                        <a class="table-btn-action" href="{% url 'view_dashboards:lead_region_websites' row.region.pk %}" title="Whitelist and blacklist">
+                        <a class="table-btn-action" href="{% url 'view_dashboards:lead_region_websites' row.region.pk %}" title="Recording policy and websites">
                             <i class="bi bi-shield-lock"></i>
                         </a>
                     </td>

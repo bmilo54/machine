@@ -4,28 +4,10 @@
 <div class="page-header">
     <div>
         <h1 class="page-title">Users</h1>
-        <p class="page-subtitle">Dashboard accounts and their Wuying logins. Create them here instead of the admin site.</p>
+        <p class="page-subtitle">Dashboard accounts. Create them here instead of the admin site.</p>
     </div>
     <a class="btn btn-success btn-sm" href="{% url 'view_dashboards:user_profile_create' %}">Add user</a>
 </div>
-
-{% if wuying_error %}
-<div class="alert alert-warning">Could not load Wuying users from Alibaba: {{ wuying_error }}</div>
-{% endif %}
-
-{% if wuying_password_once %}
-<div class="alert alert-warning" role="status">
-    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-        <div>
-            <strong>Copy this Wuying password now</strong> for {{ wuying_password_once.label }}
-            ({% if wuying_password_once.username %}{{ wuying_password_once.username }}{% else %}Wuying user{% endif %}).
-            It will not be shown again.
-            <div class="mt-1"><code data-once-password>{{ wuying_password_once.password }}</code></div>
-        </div>
-        <button class="btn btn-success btn-sm" type="button" data-copy-text="{{ wuying_password_once.password }}">Copy password</button>
-    </div>
-</div>
-{% endif %}
 
 <div class="table-card-custom">
     <div class="table-responsive">
@@ -34,8 +16,6 @@
                 <tr>
                     <th>User</th>
                     <th>Email</th>
-                    <th>Wuying username</th>
-                    <th>Wuying status</th>
                     <th class="text-center">Action</th>
                 </tr>
             </thead>
@@ -49,41 +29,10 @@
                         {% endif %}
                     </td>
                     <td>{{ account.email|default:"-" }}</td>
-                    <td>
-                        {% if account.profile.eds_end_user_id %}
-                            <span class="d-inline-flex align-items-center gap-1">
-                                {{ account.profile.eds_end_user_id }}
-                                <button class="table-btn-action border-0 bg-transparent" type="button" title="Copy username" data-copy-text="{{ account.profile.eds_end_user_id }}">
-                                    <i class="bi bi-clipboard"></i>
-                                </button>
-                            </span>
-                        {% else %}
-                            -
-                        {% endif %}
-                    </td>
-                    <td>
-                        {% if account.wuying %}
-                            {{ account.wuying.status }}
-                        {% elif not account.profile.eds_end_user_id %}
-                            Not linked
-                        {% elif wuying_error %}
-                            -
-                        {% else %}
-                            Not found in Alibaba
-                        {% endif %}
-                    </td>
                     <td class="text-center">
                         <a class="table-btn-action" href="{% url 'view_dashboards:user_profile_update' account.pk %}" title="Edit">
                             <i class="bi bi-pencil"></i>
                         </a>
-                        {% if account.profile.eds_end_user_id %}
-                        <a class="table-btn-action" href="{% url 'view_dashboards:signin_history' %}?user={{ account.profile.eds_end_user_id }}" title="Sign-in history">
-                            <i class="bi bi-clock-history"></i>
-                        </a>
-                        <a class="table-btn-action" href="{% url 'view_dashboards:user_profile_password' account.pk %}" title="Set Wuying password">
-                            <i class="bi bi-key"></i>
-                        </a>
-                        {% endif %}
                         {% if account.pk != request.user.pk %}
                         <a class="table-btn-action delete" href="{% url 'view_dashboards:user_profile_delete' account.pk %}" title="Delete">
                             <i class="bi bi-trash"></i>
@@ -93,59 +42,11 @@
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="5" class="text-muted-green">No users yet.</td>
+                    <td colspan="3" class="text-muted-green">No users yet.</td>
                 </tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
 </div>
-
-{% if unlinked_wuying_users %}
-<div class="page-header mt-4">
-    <div>
-        <h2 class="page-title fs-5">Wuying users not linked</h2>
-        <p class="page-subtitle">These exist in Alibaba. Add a user and choose "Link a Wuying user that already exists".</p>
-    </div>
-</div>
-
-<div class="table-card-custom">
-    <div class="table-responsive">
-        <table class="table-custom">
-            <thead>
-                <tr>
-                    <th>Wuying username</th>
-                    <th>Name</th>
-                    <th>Email</th>
-                    <th>Status</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for wuying_user in unlinked_wuying_users %}
-                <tr>
-                    <td>{{ wuying_user.end_user_id }}</td>
-                    <td>{{ wuying_user.name|default:"-" }}</td>
-                    <td>{{ wuying_user.email|default:"-" }}</td>
-                    <td>{{ wuying_user.status }}</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-</div>
-{% endif %}
 {% endblock content %}
-
-{% block extra_js %}
-<script>
-document.querySelectorAll("[data-copy-text]").forEach(function (button) {
-    button.addEventListener("click", function () {
-        var original = button.innerHTML;
-        navigator.clipboard.writeText(button.dataset.copyText).then(function () {
-            button.innerHTML = '<i class="bi bi-check2"></i>';
-            setTimeout(function () { button.innerHTML = original; }, 1500);
-        });
-    });
-});
-</script>
-{% endblock extra_js %}

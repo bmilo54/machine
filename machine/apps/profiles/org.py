@@ -83,6 +83,20 @@ def leadership_desktops(user):
     )
 
 
+def cloud_id_from_user_param(raw, profiles):
+    """Map a dashboard user id from a filter to the hidden cloud username."""
+    raw = (raw or "").strip()
+    if not raw:
+        return "", ""
+    for profile in profiles:
+        user_id = getattr(profile, "user_id", None) or getattr(getattr(profile, "user", None), "pk", None)
+        if str(user_id) == raw:
+            return raw, profile.eds_end_user_id or ""
+        if profile.eds_end_user_id == raw:
+            return str(user_id or ""), profile.eds_end_user_id
+    return "", ""
+
+
 def leadership_worker_users(leadership):
     """Dashboard end-user accounts linked to this leadership."""
     from django.contrib.auth.models import User

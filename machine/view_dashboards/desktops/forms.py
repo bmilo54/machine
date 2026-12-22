@@ -423,6 +423,12 @@ class RegionPolicyForm(forms.Form):
 
 
 class LeadershipRegionWebsiteForm(forms.Form):
+    policy_group_id = forms.ChoiceField(
+        label="Recording policy",
+        choices=[],
+        required=False,
+        help_text="Used by your computers in this region. Other accounts keep their own recording policy.",
+    )
     website_mode = forms.ChoiceField(
         label="Website access",
         choices=(
@@ -434,8 +440,9 @@ class LeadershipRegionWebsiteForm(forms.Form):
         help_text="Type the website, such as youtube.com. www and the site's other addresses are included. This list is for your computers in this region. Other accounts are not changed.",
     )
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, policies=None, **kwargs):
         super(LeadershipRegionWebsiteForm, self).__init__(*args, **kwargs)
+        self.fields["policy_group_id"].choices = [("", "Alibaba default policy")] + list(policies or [])
         self.fields["website_mode"].guide = DESKTOP_WEBSITE_GUIDE
 
 

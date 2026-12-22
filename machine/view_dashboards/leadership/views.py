@@ -464,7 +464,7 @@ class LeadershipDesktopUpdateView(LeadershipRequiredMixin, DashboardFormMixin, U
                 profile = Profile.objects.filter(user_id=vm.user_id).first()
                 end_user_id = profile.eds_end_user_id if profile else ""
                 if not end_user_id:
-                    form.add_error("user", "This user has no Wuying username. Ask the administrator to add one.")
+                    form.add_error("user", "This user is not ready to use a computer yet.")
                     return self.form_invalid(form)
             try:
                 assign_desktop_user(vm.vm_id, end_user_id, vm.region or None)

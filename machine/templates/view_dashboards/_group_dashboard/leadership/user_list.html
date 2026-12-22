@@ -15,24 +15,6 @@
     {% endif %}
 </div>
 
-{% if wuying_error %}
-<div class="alert alert-warning">Could not load Wuying users from Alibaba: {{ wuying_error }}</div>
-{% endif %}
-
-{% if wuying_password_once %}
-<div class="alert alert-warning" role="status">
-    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-        <div>
-            <strong>Copy this Wuying password now</strong> for {{ wuying_password_once.label }}
-            ({% if wuying_password_once.username %}{{ wuying_password_once.username }}{% else %}Wuying user{% endif %}).
-            It will not be shown again.
-            <div class="mt-1"><code data-once-password>{{ wuying_password_once.password }}</code></div>
-        </div>
-        <button class="btn btn-success btn-sm" type="button" data-copy-text="{{ wuying_password_once.password }}">Copy password</button>
-    </div>
-</div>
-{% endif %}
-
 <div class="table-card-custom">
     <div class="table-responsive">
         <table class="table-custom">
@@ -40,8 +22,6 @@
                 <tr>
                     <th>User</th>
                     <th>Email</th>
-                    <th>Wuying username</th>
-                    <th>Wuying status</th>
                     <th class="text-center">Action</th>
                 </tr>
             </thead>
@@ -55,39 +35,11 @@
                         {% endif %}
                     </td>
                     <td>{{ account.email|default:"-" }}</td>
-                    <td>
-                        {% if account.profile.eds_end_user_id %}
-                            <span class="d-inline-flex align-items-center gap-1">
-                                {{ account.profile.eds_end_user_id }}
-                                <button class="table-btn-action border-0 bg-transparent" type="button" title="Copy username" data-copy-text="{{ account.profile.eds_end_user_id }}">
-                                    <i class="bi bi-clipboard"></i>
-                                </button>
-                            </span>
-                        {% else %}
-                            -
-                        {% endif %}
-                    </td>
-                    <td>
-                        {% if account.wuying %}
-                            {{ account.wuying.status }}
-                        {% elif not account.profile.eds_end_user_id %}
-                            Not linked
-                        {% elif wuying_error %}
-                            -
-                        {% else %}
-                            Not found in Alibaba
-                        {% endif %}
-                    </td>
                     <td class="text-center">
                         {% if can_users_update %}
                         <a class="table-btn-action" href="{% url 'view_dashboards:lead_user_update' account.pk %}" title="Edit">
                             <i class="bi bi-pencil"></i>
                         </a>
-                        {% if account.profile.eds_end_user_id %}
-                        <a class="table-btn-action" href="{% url 'view_dashboards:lead_user_password' account.pk %}" title="Set Wuying password">
-                            <i class="bi bi-key"></i>
-                        </a>
-                        {% endif %}
                         {% endif %}
                         {% if can_users_delete and account.pk != request.user.pk %}
                         <a class="table-btn-action delete" href="{% url 'view_dashboards:lead_user_delete' account.pk %}" title="Delete">
@@ -98,7 +50,7 @@
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="5" class="text-center py-4">
+                    <td colspan="3" class="text-center py-4">
                         <p class="mb-2">No workers under this leadership account yet.</p>
                         {% if can_users_create %}
                         <a class="btn btn-success btn-sm" href="{% url 'view_dashboards:lead_user_create' %}">Add user</a>
@@ -111,17 +63,3 @@
     </div>
 </div>
 {% endblock content %}
-
-{% block extra_js %}
-<script>
-document.querySelectorAll("[data-copy-text]").forEach(function (button) {
-    button.addEventListener("click", function () {
-        var original = button.innerHTML;
-        navigator.clipboard.writeText(button.dataset.copyText).then(function () {
-            button.innerHTML = '<i class="bi bi-check2"></i>';
-            setTimeout(function () { button.innerHTML = original; }, 1500);
-        });
-    });
-});
-</script>
-{% endblock extra_js %}

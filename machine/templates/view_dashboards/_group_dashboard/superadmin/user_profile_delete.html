@@ -17,8 +17,6 @@
         <dd class="col-sm-8">{{ account.get_full_name|default:"-" }}</dd>
         <dt class="col-sm-4">Email</dt>
         <dd class="col-sm-8">{{ account.email|default:"-" }}</dd>
-        <dt class="col-sm-4">Wuying username</dt>
-        <dd class="col-sm-8">{{ profile.eds_end_user_id|default:"Not linked" }}</dd>
         <dt class="col-sm-4">Assigned desktops</dt>
         <dd class="col-sm-8">
             {% for desktop in assigned_desktops %}
@@ -31,23 +29,12 @@
 
     {% if assigned_desktops %}
     <div class="alert alert-warning mt-3 mb-0">
-        This user still has desktops. Deleting the account unassigns them here. If you also delete the Wuying user, they can no longer sign in to those desktops.
+        This user still has desktops. Deleting the account unassigns them.
     </div>
     {% endif %}
 
     <form method="post" class="mt-4">
         {% csrf_token %}
-        {% if form.non_field_errors %}
-            <div class="alert alert-danger">{{ form.non_field_errors }}</div>
-        {% endif %}
-        {% if profile.eds_end_user_id %}
-            <div class="mb-3">
-                <label class="form-label" for="{{ form.wuying_action.id_for_label }}">{{ form.wuying_action.label }}</label>
-                {{ form.wuying_action }}
-            </div>
-        {% else %}
-            <input type="hidden" name="wuying_action" value="keep">
-        {% endif %}
         <div class="d-flex gap-2">
             <button class="btn btn-danger" type="submit">Delete user</button>
             <a class="btn btn-danger" href="{% url 'view_dashboards:user_profile_list' %}">Cancel</a>

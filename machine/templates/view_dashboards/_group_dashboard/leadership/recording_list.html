@@ -45,11 +45,11 @@
         <option value="7" {% if days == "7" %}selected{% endif %}>Last 7 days</option>
         <option value="30" {% if days == "30" %}selected{% endif %}>Last 30 days</option>
     </select>
-    <select class="form-select" name="user" aria-label="Wuying user" style="max-width: 16rem;">
+    <select class="form-select" name="user" aria-label="User" style="max-width: 16rem;">
         <option value="">All users</option>
         {% for profile in wuying_users %}
-            <option value="{{ profile.eds_end_user_id }}" {% if selected_user == profile.eds_end_user_id %}selected{% endif %}>
-                {{ profile.eds_end_user_id }}{% if profile.user.username %} ({{ profile.user.username }}){% endif %}
+            <option value="{{ profile.user.pk }}" {% if selected_user_pk == profile.user.pk|stringformat:"s" %}selected{% endif %}>
+                {{ profile.user.username }}
             </option>
         {% endfor %}
     </select>
@@ -65,7 +65,7 @@
 </form>
 
 {% if recording_error %}
-<div class="alert alert-warning">Could not load recordings from Alibaba: {{ recording_error }}</div>
+<div class="alert alert-warning">Could not load recordings: {{ recording_error }}</div>
 {% endif %}
 
 <div class="table-card-custom">
@@ -87,8 +87,7 @@
                     <td>{{ recording.started|dash_datetime|default:"-" }}</td>
                     <td>{{ recording.finished|dash_datetime|default:"-" }}</td>
                     <td>
-                        <div class="table-user-name">{{ recording.end_user_id|default:"-" }}</div>
-                        {% if recording.username %}<div class="table-user-sub">{{ recording.username }}</div>{% endif %}
+                        <div class="table-user-name">{{ recording.username|default:"-" }}</div>
                     </td>
                     <td>
                         {% if recording.desktop %}

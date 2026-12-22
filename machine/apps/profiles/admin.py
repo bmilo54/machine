@@ -20,7 +20,8 @@ class LeadershipAdmin(admin.ModelAdmin):
 
 @admin.register(Profile)
 class ProfileAdmin(admin.ModelAdmin):
-    list_display = ("user", "eds_end_user_id", "leadership")
+    list_display = ("user", "leadership")
     list_filter = ("leadership__company",)
-    search_fields = ("user__username", "eds_end_user_id")
+    search_fields = ("user__username",)
     raw_id_fields = ("user", "leadership")
+    exclude = ("eds_end_user_id", "wuying_password")

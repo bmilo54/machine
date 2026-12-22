@@ -9,7 +9,7 @@ from django.utils.timezone import localtime
 from django.views.generic import View
 from django.views.generic.base import TemplateView
 
-from apps.profiles.org import leadership_desktops, leadership_worker_users
+from apps.profiles.org import cloud_id_from_user_param, leadership_desktops, leadership_worker_users
 from apps.virtuals.screen_summary import (
     display_date,
     parse_date_range,
@@ -68,7 +68,6 @@ class LeadershipRecordingListView(LeadershipRequiredMixin, TemplateView):
         days = self.request.GET.get("days", "7")
         if days not in ("7", "30"):
             days = "7"
-        selected_user = (self.request.GET.get("user") or "").strip()
         selected_desktop = (self.request.GET.get("desktop") or "").strip()
         profiles = list(
             leadership_worker_users(self.leadership)
@@ -83,14 +82,14 @@ class LeadershipRecordingListView(LeadershipRequiredMixin, TemplateView):
             .exclude(vm_id="")
             .order_by("name")
         )
+        selected_user_pk, selected_user = cloud_id_from_user_param(self.request.GET.get("user"), profile_rows)
         known_ids = {profile.eds_end_user_id for profile in profile_rows}
         known_desktops = {desktop.vm_id for desktop in desktops}
-        if selected_user and selected_user not in known_ids:
-            selected_user = ""
         if selected_desktop and selected_desktop not in known_desktops:
             selected_desktop = ""
         context["days"] = days
         context["selected_user"] = selected_user
+        context["selected_user_pk"] = selected_user_pk
         context["selected_desktop"] = selected_desktop
         context["wuying_users"] = profile_rows
         context["desktops"] = desktops
@@ -162,16 +161,13 @@ class LeadershipReportListView(LeadershipRequiredMixin, TemplateView):
             raw_from = display_date(today - timedelta(days=6))
             raw_to = display_date(today)
         selected_range, range_error = parse_date_range(raw_from, raw_to)
-        report_user = (self.request.GET.get("report_user") or "").strip()
         profiles = list(
             leadership_worker_users(self.leadership)
             .exclude(profile__eds_end_user_id__isnull=True)
             .exclude(profile__eds_end_user_id="")
         )
         profile_rows = [account.profile for account in profiles if hasattr(account, "profile")]
-        known_ids = {profile.eds_end_user_id for profile in profile_rows}
-        if report_user and report_user not in known_ids:
-            report_user = ""
+        report_user_pk, report_user = cloud_id_from_user_param(self.request.GET.get("report_user"), profile_rows)
         context["date_from"] = selected_range[2] if selected_range else display_date(raw_from) or raw_from
         context["date_to"] = selected_range[3] if selected_range else display_date(raw_to) or raw_to
         context["range_start"] = selected_range[0] if selected_range else None
@@ -179,6 +175,7 @@ class LeadershipReportListView(LeadershipRequiredMixin, TemplateView):
         context["range_ready"] = selected_range is not None
         context["range_error"] = range_error
         context["report_user"] = report_user
+        context["report_user_pk"] = report_user_pk
         context["wuying_users"] = profile_rows
         context["work_notes"] = []
         context["summaries_waiting"] = 0
@@ -210,7 +207,13 @@ class LeadershipReportSummarizeView(LeadershipRequiredMixin, View):
                 {"ok": False, "error": range_error or "Choose a start date and an end date first."},
                 status=400,
             )
-        report_user = (request.POST.get("report_user") or "").strip()
+        profile_rows = [
+            account.profile
+            for account in leadership_worker_users(self.leadership)
+            .exclude(profile__eds_end_user_id__isnull=True)
+            .exclude(profile__eds_end_user_id="")
+        ]
+        _report_user_pk, report_user = cloud_id_from_user_param(request.POST.get("report_user"), profile_rows)
         allowed_users = _allowed_end_user_ids(self.leadership)
         allowed_desktops = list(_allowed_desktop_ids(request.user))
         if report_user and report_user not in allowed_users:
@@ -263,7 +266,13 @@ class LeadershipReportDownloadView(LeadershipRequiredMixin, View):
         if selected_range is None:
             messages.error(request, range_error or "Choose a start date and an end date first.")
             return HttpResponseRedirect(reverse("view_dashboards:lead_report_list"))
-        report_user = (request.GET.get("report_user") or "").strip()
+        profile_rows = [
+            account.profile
+            for account in leadership_worker_users(self.leadership)
+            .exclude(profile__eds_end_user_id__isnull=True)
+            .exclude(profile__eds_end_user_id="")
+        ]
+        report_user_pk, report_user = cloud_id_from_user_param(request.GET.get("report_user"), profile_rows)
         allowed_users = _allowed_end_user_ids(self.leadership)
         if report_user and report_user not in allowed_users:
             report_user = ""
@@ -284,10 +293,11 @@ class LeadershipReportDownloadView(LeadershipRequiredMixin, View):
                     reverse("view_dashboards:lead_report_list"),
                     selected_range[2],
                     selected_range[3],
-                    report_user,
+                    report_user_pk,
                 )
             )
-        body = format_work_report_download(notes, selected_range[0], selected_range[1], report_user)
+        names = {profile.eds_end_user_id: profile.user.username for profile in profile_rows}
+        body = format_work_report_download(notes, selected_range[0], selected_range[1], names.get(report_user, ""))
         filename = "work-report-{}-to-{}.txt".format(
             localtime(selected_range[0]).strftime("%Y-%m-%d"),
             localtime(selected_range[1]).strftime("%Y-%m-%d"),

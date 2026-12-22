@@ -5,16 +5,16 @@
 <div class="page-header">
     <div>
         <h1 class="page-title">Sign-in</h1>
-        <p class="page-subtitle">When your workers opened a computer and left it, from Alibaba's records. Leaving the computer is the logout time. A sign-in shows only when someone logs in with the Wuying app.</p>
+        <p class="page-subtitle">When your workers opened a computer and left it. Leaving the computer is the logout time.</p>
     </div>
 </div>
 
 <form method="get" class="d-flex flex-wrap gap-2 mb-3">
-    <select class="form-select" name="user" aria-label="Wuying user" style="max-width: 16rem;">
+    <select class="form-select" name="user" aria-label="User" style="max-width: 16rem;">
         <option value="">All users</option>
         {% for account in wuying_users %}
-            <option value="{{ account.profile.eds_end_user_id }}" {% if selected_user == account.profile.eds_end_user_id %}selected{% endif %}>
-                {{ account.profile.eds_end_user_id }}{% if account.username %} ({{ account.username }}){% endif %}
+            <option value="{{ account.pk }}" {% if selected_user_pk == account.pk|stringformat:"s" %}selected{% endif %}>
+                {{ account.username }}
             </option>
         {% endfor %}
     </select>
@@ -26,7 +26,7 @@
 </form>
 
 {% if signin_error %}
-<div class="alert alert-warning">Could not load sign-in history from Alibaba: {{ signin_error }}</div>
+<div class="alert alert-warning">Could not load sign-in history: {{ signin_error }}</div>
 {% endif %}
 
 <div class="table-card-custom">
@@ -46,8 +46,7 @@
                 <tr>
                     <td>{{ event.when|dash_datetime|default:"-" }}</td>
                     <td>
-                        <div class="table-user-name">{{ event.end_user_id|default:"-" }}</div>
-                        {% if event.username %}<div class="table-user-sub">{{ event.username }}</div>{% endif %}
+                        <div class="table-user-name">{{ event.username|default:"-" }}</div>
                     </td>
                     <td>{{ event.label }}</td>
                     <td>

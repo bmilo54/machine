@@ -21,7 +21,7 @@
             <button class="btn btn-success btn-sm" type="button" data-summarize>Write the work report</button>
             {% endif %}
             {% if range_ready and work_notes %}
-            <a class="btn btn-outline-success btn-sm" href="{% url 'view_dashboards:lead_report_download' %}?from={{ date_from|urlencode }}&amp;to={{ date_to|urlencode }}&amp;report_user={{ report_user|urlencode }}"><i class="bi bi-download" aria-hidden="true"></i> Download report</a>
+            <a class="btn btn-outline-success btn-sm" href="{% url 'view_dashboards:lead_report_download' %}?from={{ date_from|urlencode }}&amp;to={{ date_to|urlencode }}&amp;report_user={{ report_user_pk|urlencode }}"><i class="bi bi-download" aria-hidden="true"></i> Download report</a>
             {% endif %}
         </div>
     </div>
@@ -37,8 +37,8 @@
         <select class="form-select" name="report_user" aria-label="Work report user" style="max-width: 16rem;">
             <option value="">All users</option>
             {% for profile in wuying_users %}
-                <option value="{{ profile.eds_end_user_id }}" {% if report_user == profile.eds_end_user_id %}selected{% endif %}>
-                    {{ profile.eds_end_user_id }}{% if profile.user.username %} ({{ profile.user.username }}){% endif %}
+                <option value="{{ profile.user.pk }}" {% if report_user_pk == profile.user.pk|stringformat:"s" %}selected{% endif %}>
+                    {{ profile.user.username }}
                 </option>
             {% endfor %}
         </select>
@@ -84,7 +84,7 @@
         {% csrf_token %}
         <input type="hidden" name="from" value="{{ date_from }}">
         <input type="hidden" name="to" value="{{ date_to }}">
-        <input type="hidden" name="report_user" value="{{ report_user }}">
+        <input type="hidden" name="report_user" value="{{ report_user_pk }}">
     </form>
     {% endif %}
 </div>

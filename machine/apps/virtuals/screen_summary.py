@@ -142,7 +142,7 @@ def work_notes(rows):
     for (person_id, day), lines in sorted(groups.items(), key=lambda item: (item[0][1], item[0][0]), reverse=True):
         lines = sorted(lines, key=lambda line: line.get("at") or "")
         notes.append({
-            "person": names.get(person_id) or person_id or "Unknown person",
+            "person": names.get(person_id) or "Unknown person",
             "day": day,
             "report": reports.get((person_id, day), ""),
             "lines": lines,

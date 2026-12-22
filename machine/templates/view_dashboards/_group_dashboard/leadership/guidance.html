@@ -20,14 +20,14 @@
         {% if can_regions_view %}
         <li class="mb-4">
             <strong>Choose the regions you use.</strong>
-            <p class="mb-1">Tick the regions on the Regions page and save. You can pick any region in the list. Computers and office networks for this account stay inside those regions. Open Websites on a selected region to add or remove the blacklist and whitelist for your computers there. Premium bandwidth and Mbps stay with the superadmin.</p>
+            <p class="mb-1">Tick the regions on the Regions page and save. You can pick any region in the list. Computers and office networks for this account stay inside those regions. Open Policy on a selected region to choose the recording policy and to add or remove the blacklist and whitelist for your computers there. Premium bandwidth and Mbps stay with the superadmin.</p>
             <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:lead_region_list' %}"><i class="bi bi-globe2" aria-hidden="true"></i> Open Regions</a>
         </li>
         {% endif %}
         {% if can_users_view %}
         <li class="mb-4">
             <strong>Add the people who will use the computers.</strong>
-            <p class="mb-1">Each computer belongs to one worker under this account. Add user creates their dashboard login. Give them that username and password so they can sign in here. They open the computer only from this dashboard. Edit, delete, and Set password are on My users.</p>
+            <p class="mb-1">Each computer belongs to one worker under this account. Add user creates their dashboard login. Give them that username and password so they can sign in here. They open the computer only from this dashboard. Edit and delete are on My users.</p>
             {% if can_users_create %}
             <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:lead_user_create' %}"><i class="bi bi-person-plus" aria-hidden="true"></i> Add a user</a>
             {% else %}

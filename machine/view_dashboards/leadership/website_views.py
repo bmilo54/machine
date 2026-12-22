@@ -16,6 +16,7 @@ from view_api.views import (
     desktop_policy_id_from,
     fetch_desktop,
     in_region,
+    leadership_policy_choices,
     leadership_region_website_access,
     lock_browser_secure_dns,
     policy_is_shared,
@@ -81,11 +82,23 @@ class LeadershipRegionWebsiteView(LeadershipRequiredMixin, DashboardFormMixin, F
             return
         self._websites_loaded = True
         self.get_region()
-        self.current_access = {"mode": "off", "domains": [], "editable": False, "name": "", "own_list": False}
+        self.current_access = {
+            "mode": "off",
+            "domains": [],
+            "editable": False,
+            "name": "",
+            "own_list": False,
+            "source_policy_id": "",
+        }
+        self.policies = []
         try:
+            self.policies = leadership_policy_choices(self.region)
             self.current_access = leadership_region_website_access(self.leadership, self.region)
         except AlibabaApiError as exc:
-            messages.warning(self.request, "Could not load the website list for {}: {}".format(self.region, exc))
+            messages.warning(self.request, "Could not load the policy for {}: {}".format(self.region, exc))
+        source_id = self.current_access.get("source_policy_id") or ""
+        if source_id and source_id not in dict(self.policies):
+            self.policies.append((source_id, self.current_access.get("name") or source_id))
 
     def get(self, request, *args, **kwargs):
         self._ready()
@@ -105,8 +118,12 @@ class LeadershipRegionWebsiteView(LeadershipRequiredMixin, DashboardFormMixin, F
     def get_form_kwargs(self):
         self._ready()
         kwargs = super(LeadershipRegionWebsiteView, self).get_form_kwargs()
+        kwargs["policies"] = self.policies
         if not self.request.POST:
-            kwargs["initial"] = {"website_mode": self.current_access["mode"]}
+            kwargs["initial"] = {
+                "policy_group_id": self.current_access.get("source_policy_id") or "",
+                "website_mode": self.current_access["mode"],
+            }
         return kwargs
 
     def get_context_data(self, **kwargs):
@@ -115,22 +132,18 @@ class LeadershipRegionWebsiteView(LeadershipRequiredMixin, DashboardFormMixin, F
             context["website_formset"] = getattr(self, "website_formset", None) or _website_formset(
                 self.request, self.current_access["domains"]
             )
-        context["page_title"] = "Websites for {}".format(self.region)
+        context["page_title"] = "Policy for {}".format(self.region)
         context["main_nav"] = "regions"
-        context["submit_label"] = "Save websites"
+        context["submit_label"] = "Save policy"
         context["form_locked"] = not leadership_allows(self.leadership, "regions", "update")
         if context["form_locked"]:
             context["page_subtitle"] = (
-                "Website list for your computers in {} (view only). Ask the superadmin if you need regions.update."
-            ).format(self.region)
-        elif self.current_access.get("own_list"):
-            context["page_subtitle"] = (
-                "This list is for your computers in {}. Other accounts keep their own lists. "
-                "A computer with its own list, set on that computer, is not changed."
+                "Recording policy and website list for your computers in {} (view only). "
+                "Ask the superadmin if you need regions.update."
             ).format(self.region)
         else:
             context["page_subtitle"] = (
-                "Saving copies the current list and applies it only to your computers in {}. "
+                "Choose the recording policy and website list for your computers in {}. "
                 "Other accounts are not changed. A computer with its own list, set on that computer, is not changed."
             ).format(self.region)
         return context
@@ -138,12 +151,23 @@ class LeadershipRegionWebsiteView(LeadershipRequiredMixin, DashboardFormMixin, F
     def form_valid(self, form):
         mode = form.cleaned_data["website_mode"]
         domains = form.cleaned_data["websites"]
-        if mode == self.current_access["mode"] and domains == expand_websites(self.current_access["domains"]):
-            messages.info(self.request, "No change to this region's website list.")
+        source_id = form.cleaned_data.get("policy_group_id") or ""
+        websites_changed = (
+            mode != self.current_access["mode"] or domains != expand_websites(self.current_access["domains"])
+        )
+        policy_changed = source_id != (self.current_access.get("source_policy_id") or "")
+        if not websites_changed and not policy_changed:
+            messages.info(self.request, "No change to this region's policy.")
             return HttpResponseRedirect(reverse("view_dashboards:lead_region_list"))
+        if websites_changed and not source_id:
+            form.add_error(
+                "website_mode",
+                "Choose a custom recording policy before setting websites. Alibaba's default policy cannot be changed.",
+            )
+            return self.form_invalid(form)
         try:
             updated, skipped, failed = save_leadership_region_websites(
-                self.leadership, self.region, mode, domains
+                self.leadership, self.region, mode, domains, source_id
             )
         except AlibabaApiError as exc:
             log_desktop(
@@ -161,14 +185,14 @@ class LeadershipRegionWebsiteView(LeadershipRequiredMixin, DashboardFormMixin, F
             None,
             "Update",
             old_value=self.current_access["mode"],
-            new_value="{} {}".format(mode, ", ".join(domains)),
-            details="Changed which websites this leadership's computers can open in {}.".format(self.region),
+            new_value="{} {} {}".format(source_id or "default", mode, ", ".join(domains)),
+            details="Changed the recording policy or website list for this leadership's computers in {}.".format(self.region),
             desktop_name="Region {}".format(self.region),
             region=self.region.region_id,
         )
         messages.success(
             self.request,
-            "Website access saved for your computers in {}.".format(self.region),
+            "Policy saved for your computers in {}.".format(self.region),
         )
         if skipped:
             messages.info(

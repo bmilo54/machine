@@ -76,7 +76,7 @@ class Leadership(TimeStampedModel):
 
 
 class LeadershipRegionPolicy(TimeStampedModel):
-    """Website list for one leadership account in one region. Other accounts keep the shared region list."""
+    """Recording policy and website list for one leadership account in one region."""
 
     leadership = models.ForeignKey(
         Leadership,
@@ -90,6 +90,8 @@ class LeadershipRegionPolicy(TimeStampedModel):
     )
     policy_group_id = models.CharField(max_length=100)
     policy_group_name = models.CharField(max_length=255, blank=True)
+    source_policy_group_id = models.CharField(max_length=100, blank=True)
+    source_policy_group_name = models.CharField(max_length=255, blank=True)
 
     class Meta:
         verbose_name = "Leadership region policy"
@@ -139,4 +141,4 @@ class Profile(TimeStampedModel):
         verbose_name_plural = "Profiles"
 
     def __str__(self):
-        return f"{self.user} ({self.eds_end_user_id or '-'})"
+        return str(self.user)

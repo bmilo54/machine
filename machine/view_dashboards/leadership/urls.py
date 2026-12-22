@@ -11,7 +11,6 @@ from view_dashboards.leadership.user_views import (
     LeadershipUserCreateView,
     LeadershipUserDeleteView,
     LeadershipUserListView,
-    LeadershipUserPasswordView,
     LeadershipUserUpdateView,
 )
 from view_dashboards.leadership.guidance_views import LeadershipGuidanceView
@@ -66,7 +65,6 @@ urlpatterns = [
     path(r"lead/users/", LeadershipUserListView.as_view(), name="lead_user_list"),
     path(r"lead/users/create/", LeadershipUserCreateView.as_view(), name="lead_user_create"),
     path(r"lead/users/<int:pk>/edit/", LeadershipUserUpdateView.as_view(), name="lead_user_update"),
-    path(r"lead/users/<int:pk>/password/", LeadershipUserPasswordView.as_view(), name="lead_user_password"),
     path(r"lead/users/<int:pk>/delete/", LeadershipUserDeleteView.as_view(), name="lead_user_delete"),
     path(r"lead/recordings/", LeadershipRecordingListView.as_view(), name="lead_recording_list"),
     path(r"lead/report/", LeadershipReportListView.as_view(), name="lead_report_list"),
