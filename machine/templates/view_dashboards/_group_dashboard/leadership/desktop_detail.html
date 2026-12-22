@@ -122,6 +122,13 @@
         </div>
         {% endif %}
         <div class="desktop-actions-group">
+            {% if desktop.vm_id and can_desktops_update %}
+            <a class="desktop-action" href="{% url 'view_dashboards:lead_desktop_websites' desktop.pk %}"><i class="bi bi-shield-lock" aria-hidden="true"></i> Websites</a>
+            <form method="post" action="{% url 'view_dashboards:lead_desktop_lock_secure_dns' desktop.pk %}">
+                {% csrf_token %}
+                <button class="desktop-action desktop-action-warning" type="submit" title="Stops Chrome and Edge from looking up websites on their own, so blacklist and whitelist keep working."><i class="bi bi-lock" aria-hidden="true"></i> Lock Secure DNS</button>
+            </form>
+            {% endif %}
             {% if can_desktops_update %}
             <a class="desktop-action" href="{% url 'view_dashboards:lead_desktop_update' desktop.pk %}"><i class="bi bi-pencil" aria-hidden="true"></i> Edit</a>
             {% endif %}

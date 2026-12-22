@@ -31,6 +31,7 @@ from view_api.views import (
     assign_desktop_user,
     connection_ticket,
     create_cloud_desktop,
+    leadership_desktop_policy_id,
     delete_cloud_desktop,
     describe_desktops,
     mark_desktop_released,
@@ -347,11 +348,15 @@ class LeadershipDesktopCreateView(LeadershipRequiredMixin, DashboardFormMixin, C
             if profile and profile.eds_end_user_id:
                 end_user_id = profile.eds_end_user_id
         try:
+            network = form.cleaned_data.get("office_network")
+            if vm.current_profile is not None and vm.current_profile.office_network_id:
+                network = vm.current_profile.office_network
             created = create_cloud_desktop(
                 vm.name,
                 vm.current_profile,
                 end_user_id,
-                form.cleaned_data.get("office_network"),
+                network,
+                leadership_desktop_policy_id(self.leadership, network),
             )
         except AlibabaApiError as exc:
             log_desktop(

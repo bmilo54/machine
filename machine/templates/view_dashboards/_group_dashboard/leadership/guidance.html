@@ -20,7 +20,7 @@
         {% if can_regions_view %}
         <li class="mb-4">
             <strong>Choose the regions you use.</strong>
-            <p class="mb-1">Tick the regions on the Regions page and save. You can pick any region in the list. Computers and office networks for this account stay inside those regions. Premium bandwidth and Mbps stay with the superadmin.</p>
+            <p class="mb-1">Tick the regions on the Regions page and save. You can pick any region in the list. Computers and office networks for this account stay inside those regions. Open Websites on a selected region to add or remove the blacklist and whitelist for your computers there. Premium bandwidth and Mbps stay with the superadmin.</p>
             <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:lead_region_list' %}"><i class="bi bi-globe2" aria-hidden="true"></i> Open Regions</a>
         </li>
         {% endif %}
@@ -52,7 +52,7 @@
         </li>
         <li class="mb-4">
             <strong>Start, stop, open, or watch a computer.</strong>
-            <p class="mb-1">On the desktop page, Start, Stop, and Restart control the computer. Open downloads a connection file while the computer is Running. Monitor shows the live screen when monitoring is allowed.</p>
+            <p class="mb-1">On the desktop page, Start, Stop, and Restart control the computer. Open downloads a connection file while the computer is Running. Monitor shows the live screen when monitoring is allowed. Websites sets a list for that computer only. After a website list is in use, choose Lock Secure DNS while the computer is Running so Chrome and Edge cannot walk around it.</p>
             <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:lead_desktop_list' %}"><i class="bi bi-play-fill" aria-hidden="true"></i> Open My desktops</a>
         </li>
         {% endif %}

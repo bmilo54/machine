@@ -24,6 +24,11 @@ from view_dashboards.leadership.network_views import (
     LeadershipNetworkListView,
 )
 from view_dashboards.leadership.region_views import LeadershipRegionView
+from view_dashboards.leadership.website_views import (
+    LeadershipDesktopSecureDnsView,
+    LeadershipDesktopWebsiteView,
+    LeadershipRegionWebsiteView,
+)
 from view_dashboards.leadership.views import (
     CompanyCreateView,
     CompanyListView,
@@ -45,6 +50,7 @@ urlpatterns = [
     path(r"leadership/create/", LeadershipCreateView.as_view(), name="leadership_create"),
     path(r"leadership/<int:pk>/edit/", LeadershipUpdateView.as_view(), name="leadership_update"),
     path(r"lead/regions/", LeadershipRegionView.as_view(), name="lead_region_list"),
+    path(r"lead/regions/<int:pk>/websites/", LeadershipRegionWebsiteView.as_view(), name="lead_region_websites"),
     path(r"lead/network/", LeadershipNetworkListView.as_view(), name="lead_network_list"),
     path(r"lead/network/<int:pk>/", LeadershipNetworkDetailView.as_view(), name="lead_network_detail"),
     path(r"lead/desktops/", LeadershipDesktopListView.as_view(), name="lead_desktop_list"),
@@ -52,6 +58,8 @@ urlpatterns = [
     path(r"lead/desktops/progress/", LeadershipDesktopProgressView.as_view(), name="lead_desktop_progress"),
     path(r"lead/desktops/<int:pk>/", LeadershipDesktopDetailView.as_view(), name="lead_desktop_detail"),
     path(r"lead/desktops/<int:pk>/edit/", LeadershipDesktopUpdateView.as_view(), name="lead_desktop_update"),
+    path(r"lead/desktops/<int:pk>/websites/", LeadershipDesktopWebsiteView.as_view(), name="lead_desktop_websites"),
+    path(r"lead/desktops/<int:pk>/lock-secure-dns/", LeadershipDesktopSecureDnsView.as_view(), name="lead_desktop_lock_secure_dns"),
     path(r"lead/desktops/<int:pk>/connect/", LeadershipDesktopConnectView.as_view(), name="lead_desktop_connect"),
     path(r"lead/desktops/<int:pk>/delete/", LeadershipDesktopDeleteView.as_view(), name="lead_desktop_delete"),
     path(r"lead/desktops/<int:pk>/<str:action>/", LeadershipDesktopPowerView.as_view(), name="lead_desktop_power"),

@@ -59,6 +59,7 @@
                 <tr>
                     <th>Region</th>
                     <th>Office networks</th>
+                    <th>Websites</th>
                 </tr>
             </thead>
             <tbody>
@@ -77,6 +78,11 @@
                         {% empty %}
                             <span class="text-muted-green">No office network yet. Ask the superadmin to create one.</span>
                         {% endfor %}
+                    </td>
+                    <td>
+                        <a class="table-btn-action" href="{% url 'view_dashboards:lead_region_websites' row.region.pk %}" title="Whitelist and blacklist">
+                            <i class="bi bi-shield-lock"></i>
+                        </a>
                     </td>
                 </tr>
                 {% endfor %}

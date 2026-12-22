@@ -422,6 +422,23 @@ class RegionPolicyForm(forms.Form):
         self.fields["website_mode"].guide = WEBSITE_GUIDE
 
 
+class LeadershipRegionWebsiteForm(forms.Form):
+    website_mode = forms.ChoiceField(
+        label="Website access",
+        choices=(
+            ("off", "No restriction"),
+            ("blacklist", "Blacklist these websites"),
+            ("whitelist", "Whitelist these websites"),
+        ),
+        initial="off",
+        help_text="Type the website, such as youtube.com. www and the site's other addresses are included. This list is for your computers in this region. Other accounts are not changed.",
+    )
+
+    def __init__(self, *args, **kwargs):
+        super(LeadershipRegionWebsiteForm, self).__init__(*args, **kwargs)
+        self.fields["website_mode"].guide = DESKTOP_WEBSITE_GUIDE
+
+
 class DesktopWebsiteForm(forms.Form):
     website_mode = forms.ChoiceField(
         label="Website access",

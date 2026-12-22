@@ -19,7 +19,7 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.views.decorators.http import require_GET, require_POST
 
-from apps.profiles.models import Profile
+from apps.profiles.models import LeadershipRegionPolicy, Profile
 from apps.virtuals.choices import (
     DATA_DISK_MAX,
     DATA_DISK_MIN,
@@ -645,6 +645,8 @@ def policy_is_shared(vm, policy_id, policy=None):
     region = CloudRegion.objects.filter(region_id=vm.region).first()
     if region is not None and region.policy_group_id == policy_id:
         return True
+    if LeadershipRegionPolicy.objects.filter(policy_group_id=policy_id).exists():
+        return True
     return policy_used_by_others(policy_id, vm)
 
 
@@ -746,6 +748,112 @@ def assign_desktop_policy(vm, policy_id, resource_region=""):
     attached = desktop_policy_id_from(fetch_desktop(vm))
     if attached != policy_id:
         raise AlibabaApiError("Alibaba did not switch this computer onto its own website list.")
+
+
+def leadership_region_policy_row(leadership, region):
+    if leadership is None or region is None:
+        return None
+    return LeadershipRegionPolicy.objects.filter(leadership=leadership, region=region).first()
+
+
+def leadership_desktop_policy_id(leadership, network):
+    """Policy for a new leadership computer: their region list if they saved one, else the shared region policy."""
+    network = network_or_default(network)
+    row = leadership_region_policy_row(leadership, network.region if network else None)
+    if row and row.policy_group_id:
+        return row.policy_group_id
+    region_id = network.region.region_id if network and network.region_id else None
+    return desktop_policy_id(region_id)
+
+
+def leadership_region_website_access(leadership, region):
+    """Current website list for this leadership in this region."""
+    row = leadership_region_policy_row(leadership, region)
+    policy_id = (row.policy_group_id if row else "") or region.policy_group_id or desktop_policy_id(region.region_id)
+    with in_region(region.region_id):
+        policy = describe_policy(policy_id)
+    access = website_access(policy)
+    access["own_list"] = bool(row and row.policy_group_id)
+    access["policy_id"] = policy_id
+    return access
+
+
+def save_leadership_region_websites(leadership, region, mode, domains):
+    """Copy the region policy for this leadership, then apply the list to their computers in that region.
+
+    Computers that already have their own list, set on that computer, are left alone.
+    The shared region policy used by other accounts is not changed.
+    """
+    source_id = region.policy_group_id or desktop_policy_id(region.region_id)
+    with in_region(region.region_id):
+        source = describe_policy(source_id)
+    if source is None:
+        raise AlibabaApiError("Alibaba did not return the policy for this region.")
+    if (source.get("PolicyGroupType") or "") == "SYSTEM":
+        raise AlibabaApiError(
+            "Alibaba's built-in policy cannot take a website list. Ask the superadmin to choose a custom policy for this region first."
+        )
+
+    row = leadership_region_policy_row(leadership, region)
+    policy_id = (row.policy_group_id if row else "") or ""
+    policy = None
+    if policy_id:
+        with in_region(region.region_id):
+            policy = describe_policy(policy_id)
+        if policy is None:
+            policy_id = ""
+
+    if not policy_id:
+        name = "lead-{}-{}".format(leadership.pk, (region.region_id or "region").replace("-", ""))[:32]
+        with in_region(region.region_id):
+            policy_id = clone_policy(source, name)
+            policy = describe_policy(policy_id)
+            try:
+                set_website_access(policy_id, mode, domains)
+            except AlibabaApiError:
+                discard_policy(policy_id, (policy or source).get("ResourceRegionId") or "")
+                raise
+            policy = describe_policy(policy_id) or policy
+        LeadershipRegionPolicy.objects.update_or_create(
+            leadership=leadership,
+            region=region,
+            defaults={
+                "policy_group_id": policy_id,
+                "policy_group_name": (policy or {}).get("Name") or name,
+            },
+        )
+    else:
+        with in_region(region.region_id):
+            set_website_access(policy_id, mode, domains)
+            policy = describe_policy(policy_id) or policy
+        if row is not None and policy:
+            row.policy_group_name = policy.get("Name") or row.policy_group_name
+            row.save(update_fields=["policy_group_name", "modified"])
+
+    resource_region = (policy or source).get("ResourceRegionId") or ""
+    updated = []
+    skipped = []
+    failed = []
+    computers = VirtualMachine.objects.filter(leadership=leadership, region=region.region_id).exclude(
+        vm_id=""
+    ).exclude(vm_id__isnull=True)
+    for vm in computers:
+        try:
+            cloud = fetch_desktop(vm)
+            current = desktop_policy_id_from(cloud)
+            if current == policy_id:
+                updated.append(vm)
+                continue
+            with in_region(vm.region):
+                current_policy = describe_policy(current) if current else None
+            if current and not policy_is_shared(vm, current, current_policy):
+                skipped.append(vm)
+                continue
+            assign_desktop_policy(vm, policy_id, resource_region)
+            updated.append(vm)
+        except AlibabaApiError as exc:
+            failed.append((vm, str(exc)))
+    return updated, skipped, failed
 
 
 def save_desktop_websites(vm, mode, domains):
@@ -1303,15 +1411,15 @@ def _apply_office_bandwidth(network, mode, peak, charge, current):
     return bandwidth_label_from("premium", peak, charge)
 
 
-def create_cloud_desktop(name, profile=None, end_user_id="", network=None):
+def create_cloud_desktop(name, profile=None, end_user_id="", network=None, policy_group_id=""):
     if profile is not None and profile.office_network_id:
         network = profile.office_network
     network = network_or_default(network)
     with in_region(network.region.region_id):
-        return _create_cloud_desktop(name, profile, end_user_id, network)
+        return _create_cloud_desktop(name, profile, end_user_id, network, policy_group_id)
 
 
-def _create_cloud_desktop(name, profile, end_user_id, network):
+def _create_cloud_desktop(name, profile, end_user_id, network, policy_group_id=""):
     desktop_type, spec, system_disk, data_disk = resolve_desktop_spec(profile, network)
     if network.desktop_types and desktop_type not in network.desktop_types:
         raise AlibabaApiError(
@@ -1337,7 +1445,7 @@ def _create_cloud_desktop(name, profile, end_user_id, network):
         "DesktopName": name,
         "Amount": 1,
         "OfficeSiteId": network.directory_id,
-        "PolicyGroupId": desktop_policy_id(network.region.region_id),
+        "PolicyGroupId": policy_group_id or desktop_policy_id(network.region.region_id),
         "ChargeType": "PostPaid",
         "BundleId": bundle_id,
     }

@@ -75,6 +75,36 @@ class Leadership(TimeStampedModel):
         super(Leadership, self).save(*args, **kwargs)
 
 
+class LeadershipRegionPolicy(TimeStampedModel):
+    """Website list for one leadership account in one region. Other accounts keep the shared region list."""
+
+    leadership = models.ForeignKey(
+        Leadership,
+        on_delete=models.CASCADE,
+        related_name="region_policies",
+    )
+    region = models.ForeignKey(
+        "virtuals.CloudRegion",
+        on_delete=models.CASCADE,
+        related_name="leadership_policies",
+    )
+    policy_group_id = models.CharField(max_length=100)
+    policy_group_name = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        verbose_name = "Leadership region policy"
+        verbose_name_plural = "Leadership region policies"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["leadership", "region"],
+                name="unique_leadership_region_policy",
+            ),
+        ]
+
+    def __str__(self):
+        return "{} · {}".format(self.leadership, self.region)
+
+
 class Profile(TimeStampedModel):
     """
     Django 用户与阿里云无影终端用户的对应关系。

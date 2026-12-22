@@ -41,7 +41,8 @@ class LeadershipRegionView(LeadershipRequiredMixin, DashboardFormMixin, FormView
     template_name = "view_dashboards/_group_dashboard/leadership/region_list.html"
     cancel_url_name = "view_dashboards:dashboard"
     page_subtitle = (
-        "Choose regions for your computers. Assigning a VM to an office network is on Edit desktop. "
+        "Choose regions for your computers. Open Websites on a selected region to add or remove the blacklist and whitelist. "
+        "Assigning a VM to an office network is on Edit desktop. "
         "Premium bandwidth and Mbps are managed by the superadmin."
     )
 
