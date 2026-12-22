@@ -15,6 +15,7 @@ from apps.profiles.org import (
     LOCKED_PERMISSIONS,
     PERMISSION_MODULES,
     default_company,
+    leadership_activity,
     leadership_allows,
     leadership_desktops,
     normalize_permissions,
@@ -297,7 +298,12 @@ class LeadershipDesktopDetailView(LeadershipRequiredMixin, DetailView):
         context["desktop_busy"] = self.object.status in BUSY_STATUSES
         context["selected_page"] = "desktops"
         context["main_nav"] = "desktops"
-        context["activity_logs"] = self.object.activity_logs.select_related("actor").order_by("-created")[:30]
+        context["activity_logs"] = (
+            leadership_activity(self.leadership)
+            .filter(virtual_machine=self.object)
+            .select_related("actor")
+            .order_by("-created")[:30]
+        )
         office = OfficeNetwork.objects.select_related("region").filter(
             directory_id=self.object.directory_id
         ).first()

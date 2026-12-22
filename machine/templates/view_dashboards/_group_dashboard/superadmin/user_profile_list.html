@@ -35,7 +35,6 @@
                     <th>User</th>
                     <th>Email</th>
                     <th>Wuying username</th>
-                    <th>Wuying password</th>
                     <th>Wuying status</th>
                     <th class="text-center">Action</th>
                 </tr>
@@ -60,12 +59,6 @@
                             </span>
                         {% else %}
                             -
-                        {% endif %}
-                    </td>
-                    <td>
-                        <span class="text-muted-green">Not stored</span>
-                        {% if account.profile.eds_end_user_id %}
-                        <div class="table-user-sub">Use Set password to create one and copy it once.</div>
                         {% endif %}
                     </td>
                     <td>
@@ -100,7 +93,7 @@
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="6" class="text-muted-green">No users yet.</td>
+                    <td colspan="5" class="text-muted-green">No users yet.</td>
                 </tr>
                 {% endfor %}
             </tbody>

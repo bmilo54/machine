@@ -1702,7 +1702,8 @@ def describe_signin_events(start, end, end_user_id=""):
         end_user_id,
         ("CLIENT_LOGIN", "DESKTOP_CONNECT", "DESKTOP_DISCONNECT"),
     )):
-        key = event.get("EventId") or (
+        # Alibaba gives a session's connect and disconnect the same EventId.
+        key = (event.get("EventType"), event["EventId"]) if event.get("EventId") else (
             event.get("EventType"), event.get("EventTime"), event.get("EndUserId"), event.get("DesktopId"),
         )
         if key in seen:
@@ -1723,7 +1724,8 @@ def describe_usage_events(start, end):
         "",
         ("DESKTOP_CONNECT", "DESKTOP_DISCONNECT", "DESKTOP_START", "DESKTOP_STOP"),
     )):
-        key = event.get("EventId") or (
+        # Alibaba gives a session's connect and disconnect the same EventId.
+        key = (event.get("EventType"), event["EventId"]) if event.get("EventId") else (
             event.get("EventType"), event.get("EventTime"), event.get("EndUserId"), event.get("DesktopId"),
         )
         if key in seen:

@@ -3,7 +3,7 @@
 from copy import deepcopy
 
 from apps.profiles.models import DEFAULT_LEADERSHIP_PERMISSIONS, Leadership
-from apps.virtuals.models import VirtualMachine
+from apps.virtuals.models import ActivityLog, VirtualMachine
 
 
 # Modules superadmin can toggle for a leadership account.
@@ -95,6 +95,16 @@ def leadership_worker_users(leadership):
         .distinct()
         .order_by("username")
     )
+
+
+def leadership_activity(leadership):
+    """Activity done by this leadership account and its workers. Superadmin actions stay hidden."""
+    if leadership is None:
+        return ActivityLog.objects.none()
+    actor_ids = [leadership.user_id] + list(
+        leadership_worker_users(leadership).values_list("pk", flat=True)
+    )
+    return ActivityLog.objects.filter(actor_id__in=actor_ids)
 
 
 def is_superadmin_user(user):

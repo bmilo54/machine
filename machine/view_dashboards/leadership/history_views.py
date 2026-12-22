@@ -1,12 +1,11 @@
 """Leadership-scoped sign-in history and activity."""
 from datetime import timedelta
 
-from django.db.models import Q
 from django.utils import timezone
 from django.views.generic import ListView
 from django.views.generic.base import TemplateView
 
-from apps.profiles.org import leadership_desktops, leadership_worker_users
+from apps.profiles.org import leadership_activity, leadership_desktops, leadership_worker_users
 from apps.virtuals.models import ActivityLog
 from core.mixins import LeadershipRequiredMixin
 from view_api.views import (
@@ -95,24 +94,9 @@ class LeadershipActivityListView(LeadershipRequiredMixin, ListView):
     paginate_by = 30
 
     def get_queryset(self):
-        leadership = self.leadership
-        desktop_ids = list(leadership_desktops(self.request.user).values_list("pk", flat=True))
-        cloud_ids = list(
-            leadership_desktops(self.request.user)
-            .exclude(vm_id__isnull=True)
-            .exclude(vm_id="")
-            .values_list("vm_id", flat=True)
-        )
-        worker_ids = list(leadership_worker_users(leadership).values_list("pk", flat=True))
         return (
-            ActivityLog.objects.select_related("actor", "virtual_machine")
-            .filter(
-                Q(virtual_machine_id__in=desktop_ids)
-                | Q(cloud_id__in=cloud_ids)
-                | Q(actor_id=leadership.user_id)
-                | Q(actor_id__in=worker_ids)
-            )
-            .distinct()
+            leadership_activity(self.leadership)
+            .select_related("actor", "virtual_machine")
             .order_by("-created")
         )
 

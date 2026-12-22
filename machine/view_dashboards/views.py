@@ -107,7 +107,7 @@ class DashboardPageView(DashboardMixin, TemplateView):
         context["main_nav"] = "dashboard"
         context["hide_breadcrumb"] = True
         if self.is_leadership and not self.is_superadmin:
-            from apps.profiles.org import leadership_desktops, leadership_for
+            from apps.profiles.org import leadership_activity, leadership_desktops, leadership_for
 
             leadership = leadership_for(self.request.user)
             desktops = leadership_desktops(self.request.user)
@@ -119,9 +119,11 @@ class DashboardPageView(DashboardMixin, TemplateView):
                 creating=Count("id", filter=Q(status="Creating")),
                 error=Count("id", filter=Q(status="Error")),
             )
-            context["recent_logs"] = ActivityLog.objects.filter(
-                virtual_machine__in=desktops,
-            ).select_related("actor", "virtual_machine").order_by("-created")[:8]
+            context["recent_logs"] = (
+                leadership_activity(leadership)
+                .select_related("actor", "virtual_machine")
+                .order_by("-created")[:8]
+            )
             context["cost"] = None
             context["billing"] = None
             return context

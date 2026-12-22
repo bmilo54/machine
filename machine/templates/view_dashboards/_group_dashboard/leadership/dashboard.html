@@ -284,7 +284,7 @@
     <div class="col-12">
         <div class="table-card-custom dash-enter dash-activity" style="--enter: 420ms">
             <div class="table-header-control">
-                <h2 class="card-title mb-0">Recent activity on your desktops</h2>
+                <h2 class="card-title mb-0">Recent activity by you and your workers</h2>
                 {% if can_desktops_view %}
                 <a class="btn-table-action dash-link" href="{% url 'view_dashboards:lead_desktop_list' %}">
                     My desktops
@@ -320,7 +320,7 @@
                         </tr>
                         {% empty %}
                         <tr>
-                            <td colspan="5" class="text-muted-green">No activity on your desktops yet.</td>
+                            <td colspan="5" class="text-muted-green">No activity by you or your workers yet.</td>
                         </tr>
                         {% endfor %}
                     </tbody>
