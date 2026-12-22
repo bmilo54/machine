@@ -27,7 +27,7 @@ from apps.virtuals.choices import (
     valid_grown_disk,
 )
 from apps.virtuals.models import ActivityLog, CloudRegion, OfficeNetwork, VMProfile, VirtualMachine
-from view_api.views import default_network
+from view_api.views import default_desktop_type, default_network
 from view_dashboards.forms_common import (
     end_user_queryset,
     leadership_office_network_queryset,
@@ -102,7 +102,7 @@ class DesktopCreateForm(forms.ModelForm):
                 "current_profile",
                 "This profile is for {}. Pick a profile made for {}.".format(profile.office_network, network),
             )
-        type_id = (profile.instance_type_code if profile else "") or "eds.general.4c8g"
+        type_id = (profile.instance_type_code if profile else "") or default_desktop_type(network)
         if network.desktop_types and type_id not in network.desktop_types:
             self.add_error(
                 "current_profile" if profile else "office_network",

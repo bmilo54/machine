@@ -14,7 +14,11 @@ from django.views.generic.edit import FormView
 from apps.virtuals.models import ActivityLog, VirtualMachine
 from core.mixins import DashboardMixin, GroupRequiredMixin, is_worker
 from view_dashboards.forms import DashboardLoginForm
-from view_dashboards.helpers import cached_desktop_cost_report, web_sdk_installed
+from view_dashboards.helpers import (
+    cached_account_billing,
+    cached_desktop_cost_report,
+    web_sdk_installed,
+)
 
 
 class LoginView(FormView):
@@ -119,6 +123,7 @@ class DashboardPageView(DashboardMixin, TemplateView):
                 virtual_machine__in=desktops,
             ).select_related("actor", "virtual_machine").order_by("-created")[:8]
             context["cost"] = None
+            context["billing"] = None
             return context
         context["stats"] = VirtualMachine.objects.aggregate(
             total=Count("id"),
@@ -128,6 +133,7 @@ class DashboardPageView(DashboardMixin, TemplateView):
             error=Count("id", filter=Q(status="Error")),
         )
         context["recent_logs"] = ActivityLog.objects.select_related("actor", "virtual_machine").order_by("-created")[:8]
+        context["billing"] = cached_account_billing()
         context["cost"] = cached_desktop_cost_report()
         return context
 

@@ -20,7 +20,7 @@ from apps.profiles.org import (
     normalize_permissions,
 )
 from apps.virtuals.choices import spec_summary
-from apps.virtuals.models import OfficeNetwork, VMProfile, VirtualMachine
+from apps.virtuals.models import CloudRegion, OfficeNetwork, VMProfile, VirtualMachine
 from core.mixins import DashboardMixin, GroupRequiredMixin, LeadershipRequiredMixin
 from view_api.views import (
     AlibabaApiError,
@@ -65,7 +65,7 @@ class CompanyListView(GroupRequiredMixin, DashboardMixin, ListView):
     context_object_name = "leaderships"
 
     def get_queryset(self):
-        return Leadership.objects.select_related("user").annotate(
+        return Leadership.objects.select_related("user").prefetch_related("regions").annotate(
             desktop_count=Count("virtual_machines", distinct=True),
         ).order_by("display_name", "user__username")
 
@@ -121,6 +121,8 @@ class LeadershipCreateView(GroupRequiredMixin, DashboardFormMixin, FormView):
             permissions=normalize_permissions(None),
             created_by=self.request.user,
         )
+        # Start with the superadmin's regions. The leadership can change them afterwards.
+        leadership.regions.set(CloudRegion.objects.filter(enabled=True))
         stash_leadership_password(self.request, display_name, username, password)
         log_desktop(
             self.request,

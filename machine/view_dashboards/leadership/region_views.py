@@ -1,5 +1,4 @@
-"""Leadership region selection (from globally enabled regions only)."""
-from django import forms
+"""Leadership region selection (any region Alibaba offers)."""
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.http import HttpResponseRedirect
@@ -9,22 +8,20 @@ from django.views.generic.edit import FormView
 from apps.profiles.org import leadership_allows
 from apps.virtuals.models import CloudRegion
 from core.mixins import LeadershipRequiredMixin
+from view_api.views import AlibabaApiError, open_regions, sync_region_list
 from view_dashboards.desktops.forms import RegionSelectForm
 from view_dashboards.helpers import DashboardFormMixin, log_desktop
 
 
 class LeadershipRegionSelectForm(RegionSelectForm):
-    """Pick among regions the superadmin has already turned on."""
+    """Pick any region Alibaba offers. Saving turns on the ones not in use yet."""
 
     def __init__(self, *args, leadership=None, **kwargs):
         self.leadership = leadership
         super(LeadershipRegionSelectForm, self).__init__(*args, **kwargs)
-        enabled = CloudRegion.objects.filter(enabled=True).order_by("name", "region_id")
-        self.fields["regions"].queryset = enabled
-        self.fields["regions"].required = False
         self.fields["regions"].help_text = (
-            "Only regions turned on by the superadmin are listed. "
-            "Tick the ones you will create or move computers in."
+            "Tick the regions you will create or move computers in. "
+            "Prices differ by region. Saving a new region can take up to a minute."
         )
         self.fields["regions"].label = "Regions for this account"
         if not self.is_bound and leadership is not None:
@@ -33,20 +30,12 @@ class LeadershipRegionSelectForm(RegionSelectForm):
             )
 
     def clean_regions(self):
-        chosen = self.cleaned_data["regions"]
-        enabled_ids = set(CloudRegion.objects.filter(enabled=True).values_list("pk", flat=True))
-        invalid = [region for region in chosen if region.pk not in enabled_ids]
-        if invalid:
-            raise forms.ValidationError(
-                "These regions are not turned on: {}.".format(
-                    ", ".join(str(region) for region in invalid)
-                )
-            )
-        return chosen
+        # The superadmin form's rules (keep regions with computers, at least one) are for the whole workspace.
+        return self.cleaned_data["regions"]
 
 
 class LeadershipRegionView(LeadershipRequiredMixin, DashboardFormMixin, FormView):
-    """Leadership chooses which enabled regions they use."""
+    """Leadership chooses freely which regions they use."""
 
     form_class = LeadershipRegionSelectForm
     template_name = "view_dashboards/_group_dashboard/leadership/region_list.html"
@@ -59,6 +48,14 @@ class LeadershipRegionView(LeadershipRequiredMixin, DashboardFormMixin, FormView
     def dispatch(self, request, *args, **kwargs):
         self.leadership_permission = ("regions", "view")
         return super(LeadershipRegionView, self).dispatch(request, *args, **kwargs)
+
+    def get(self, request, *args, **kwargs):
+        if CloudRegion.objects.count() < 2:
+            try:
+                sync_region_list()
+            except AlibabaApiError as exc:
+                messages.warning(request, "Could not load the region list from Alibaba: {}".format(exc))
+        return super(LeadershipRegionView, self).get(request, *args, **kwargs)
 
     def get_form_kwargs(self):
         kwargs = super(LeadershipRegionView, self).get_form_kwargs()
@@ -104,15 +101,28 @@ class LeadershipRegionView(LeadershipRequiredMixin, DashboardFormMixin, FormView
         return super(LeadershipRegionView, self).post(request, *args, **kwargs)
 
     def form_valid(self, form):
-        chosen = list(form.cleaned_data["regions"])
+        picked = list(form.cleaned_data["regions"])
+        opened, failed = open_regions([region for region in picked if not region.enabled])
+        failed_ids = {region.pk for region, _error in failed}
+        chosen = [region for region in picked if region.pk not in failed_ids]
         self.leadership.regions.set(chosen)
+        details = "Leadership updated selected regions: {}.".format(
+            ", ".join(region.region_id for region in chosen) or "(none)"
+        )
+        if opened:
+            details += " Newly turned on: {}.".format(", ".join(region.region_id for region in opened))
+        if failed:
+            messages.warning(
+                self.request,
+                "Alibaba did not answer for these regions, so they were not added. Tick them and save again: {}.".format(
+                    ", ".join(str(region) for region, _error in failed)
+                ),
+            )
         log_desktop(
             self.request,
             None,
             "Update",
-            details="Leadership updated selected regions: {}.".format(
-                ", ".join(region.region_id for region in chosen) or "(none)"
-            ),
+            details=details,
             desktop_name=self.leadership.display_name or self.request.user.username,
         )
         if chosen:
@@ -123,7 +133,7 @@ class LeadershipRegionView(LeadershipRequiredMixin, DashboardFormMixin, FormView
                     "" if len(chosen) == 1 else "s",
                 ),
             )
-        else:
+        elif not failed:
             messages.info(
                 self.request,
                 "No regions selected. Choose at least one before creating a computer.",

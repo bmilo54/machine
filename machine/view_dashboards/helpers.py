@@ -23,6 +23,9 @@ from view_api.views import (
     desktop_hourly_price,
     enabled_networks,
     parse_alibaba_time,
+    query_account_balance,
+    query_bill_overview,
+    query_bill_statuses,
     write_log,
 )
 
@@ -59,6 +62,8 @@ DESKTOP_SYNC_CACHE = "ecd-desktops-synced"
 DESKTOP_SYNC_SECONDS = 120
 COST_REPORT_CACHE = "dashboard-cost-report"
 COST_REPORT_SECONDS = 300
+BILLING_CACHE = "dashboard-account-billing"
+BILLING_CACHE_SECONDS = 120
 
 
 def sync_desktops_if_stale(force=False):
@@ -73,6 +78,7 @@ def sync_desktops_if_stale(force=False):
 def clear_desktop_speed_caches():
     cache.delete(DESKTOP_SYNC_CACHE)
     cache.delete(COST_REPORT_CACHE)
+    cache.delete(BILLING_CACHE)
 
 
 def cached_desktop_cost_report():
@@ -81,6 +87,190 @@ def cached_desktop_cost_report():
         return cached
     report = desktop_cost_report()
     cache.set(COST_REPORT_CACHE, report, COST_REPORT_SECONDS)
+    return report
+
+
+def _money_label(amount, currency):
+    if amount is None:
+        return "—"
+    symbol = {"USD": "$", "CNY": "¥", "JPY": "¥"}.get(currency, "")
+    if symbol:
+        return "{}{:,.2f}".format(symbol, amount)
+    return "{:,.2f} {}".format(amount, currency)
+
+
+def _billing_cycles(count=3):
+    now = localtime(timezone.now())
+    year, month = now.year, now.month
+    cycles = []
+    for _ in range(count):
+        cycles.append("{:04d}-{:02d}".format(year, month))
+        month -= 1
+        if month == 0:
+            month = 12
+            year -= 1
+    return cycles
+
+
+def _empty_billing_error(threshold, locked_count, message, error=""):
+    return {
+        "ok": False,
+        "error": error or message,
+        "level": "error",
+        "overdue": False,
+        "overdue_label": "Unknown",
+        "available_label": "—",
+        "cash_label": "—",
+        "credit_label": "—",
+        "pending_label": "—",
+        "overdue_amount_label": "—",
+        "paid_label": "—",
+        "currency": "",
+        "threshold": threshold,
+        "threshold_label": _money_label(threshold, "USD"),
+        "locked_count": locked_count,
+        "message": message,
+        "rows": [],
+    }
+
+
+def account_billing_report():
+    """Alibaba overdue / unsettled bills for the superadmin dashboard."""
+    threshold = float(getattr(settings, "BILLING_LOW_BALANCE", 50) or 50)
+    locked_count = VirtualMachine.objects.filter(
+        Q(status_detail__icontains="Expired") | Q(status_detail__icontains="overdue"),
+    ).count()
+    try:
+        balance = query_account_balance()
+    except AlibabaApiError as exc:
+        code = (getattr(exc, "code", "") or "").lower()
+        if "notauthorized" in code or "nopermission" in code or "not authorized" in str(exc).lower():
+            message = (
+                "This AccessKey cannot read billing yet. In Alibaba RAM, grant "
+                "bss:DescribeAcccount and bss:DescribeBillList, then refresh this page."
+            )
+        elif "authsite" in code:
+            message = (
+                "Billing endpoint does not match this account site. "
+                "Set BSS_HOST in local.py (international: business.ap-southeast-1.aliyuncs.com)."
+            )
+        else:
+            message = (
+                "Could not read the Alibaba account balance. "
+                "{}".format(str(exc) or "Try again in a minute.")
+            )
+        return _empty_billing_error(threshold, locked_count, message, str(exc) or "")
+
+    currency = balance["currency"]
+    available = balance["available"]
+    cycles = _billing_cycles(3)
+    current_cycle = cycles[0]
+    bill_error = ""
+    pending = 0.0
+    overdue_amount = 0.0
+    paid = 0.0
+    rows = []
+    try:
+        overview = query_bill_overview(current_cycle)
+        currency = overview.get("currency") or currency
+        pending = overview.get("outstanding") or 0.0
+        paid = overview.get("paid") or 0.0
+        for row in overview.get("rows") or []:
+            if (row.get("outstanding") or 0) <= 0 and (row.get("after_tax") or 0) <= 0:
+                continue
+            rows.append({
+                "product": row.get("detail") or row.get("product"),
+                "pending_label": _money_label(row.get("outstanding") or 0.0, currency),
+                "paid_label": _money_label(row.get("paid") or 0.0, currency),
+                "total_label": _money_label(row.get("after_tax") or 0.0, currency),
+            })
+        for cycle in cycles:
+            for item in query_bill_statuses(cycle):
+                if item.get("status") == "PayUnclear" and (item.get("outstanding") or 0) > 0:
+                    overdue_amount += item["outstanding"]
+    except AlibabaApiError as exc:
+        bill_error = str(exc) or "Could not read Alibaba bills."
+
+    overdue = bool(
+        (available is not None and available < 0)
+        or overdue_amount > 0
+        or locked_count
+    )
+    if bill_error and not overdue:
+        level = "error"
+        overdue_label = "Unknown"
+        message = (
+            "Balance loaded, but bills could not be read. {}. "
+            "Grant bss:DescribeBillList if this AccessKey cannot query bills."
+        ).format(bill_error)
+    elif overdue:
+        level = "critical"
+        overdue_label = "Yes"
+        parts = ["Overdue: yes."]
+        if available is not None and available < 0:
+            parts.append("Available amount is {}.".format(_money_label(available, currency)))
+        if overdue_amount > 0:
+            parts.append("Unpaid bill amount is {}.".format(_money_label(overdue_amount, currency)))
+        if locked_count:
+            parts.append(
+                "{} computer{} look Expired on Alibaba.".format(
+                    locked_count, "s" if locked_count != 1 else ""
+                )
+            )
+        parts.append("Pay in Alibaba User Center, then start the computers again.")
+        message = " ".join(parts)
+    elif pending > 0:
+        level = "ok"
+        overdue_label = "No"
+        message = (
+            "Overdue: no. {} is still unsettled this month. "
+            "Alibaba auto-charges the default card when the settlement amount is reached, "
+            "or at month end. Cash $0.00 is normal if you pay by card."
+        ).format(_money_label(pending, currency))
+    else:
+        level = "ok"
+        overdue_label = "No"
+        message = (
+            "Overdue: no. There is no unpaid overdue bill. "
+            "Cash $0.00 is normal for a card-paid international account."
+        )
+
+    return {
+        "ok": not bill_error or overdue,
+        "error": bill_error,
+        "level": level,
+        "overdue": overdue,
+        "overdue_label": overdue_label,
+        "available": available,
+        "cash": balance["cash"],
+        "credit": balance["credit"],
+        "pending": pending,
+        "overdue_amount": overdue_amount,
+        "paid": paid,
+        "available_label": _money_label(available, currency),
+        "cash_label": _money_label(balance["cash"], currency),
+        "credit_label": _money_label(balance["credit"], currency),
+        "pending_label": _money_label(pending, currency),
+        "overdue_amount_label": _money_label(overdue_amount, currency),
+        "paid_label": _money_label(paid, currency),
+        "currency": currency,
+        "cycle": current_cycle,
+        "threshold": threshold,
+        "threshold_label": _money_label(threshold, currency),
+        "locked_count": locked_count,
+        "message": message,
+        "rows": rows,
+    }
+
+
+def cached_account_billing():
+    cached = cache.get(BILLING_CACHE)
+    if cached is not None:
+        return cached
+    report = account_billing_report()
+    # Cache successes longer; retry failures sooner.
+    ttl = BILLING_CACHE_SECONDS if report.get("ok") else 30
+    cache.set(BILLING_CACHE, report, ttl)
     return report
 
 

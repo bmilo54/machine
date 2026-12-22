@@ -56,6 +56,7 @@
                 <tr>
                     <th>Region</th>
                     <th>Office networks</th>
+                    <th>Chosen by</th>
                     <th>Recording policy</th>
                     <th>Computers</th>
                     <th>Profiles</th>
@@ -77,6 +78,13 @@
                             </div>
                         {% empty %}
                             <span class="text-muted-green">None. Create one in the Alibaba console, then reload.</span>
+                        {% endfor %}
+                    </td>
+                    <td>
+                        {% for leadership in row.leaderships %}
+                            <div class="mb-1"><a href="{% url 'view_dashboards:leadership_update' leadership.pk %}">{{ leadership.display_name|default:leadership.user.username }}</a></div>
+                        {% empty %}
+                            <span class="text-muted-green">No leadership yet</span>
                         {% endfor %}
                     </td>
                     <td>{{ row.region.policy_group_name|default:row.region.policy_group_id|default:"Alibaba default policy" }}</td>

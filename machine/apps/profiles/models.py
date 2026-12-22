@@ -50,7 +50,7 @@ class Leadership(TimeStampedModel):
     is_active = models.BooleanField(default=True)
     permissions = models.JSONField(default=dict, blank=True)
     # Regions this leadership may use when creating / moving computers.
-    # Only from globally enabled CloudRegion rows (superadmin turns regions on).
+    # Leadership picks freely; picking a region that is off turns it on (open_regions).
     regions = models.ManyToManyField(
         "virtuals.CloudRegion",
         blank=True,

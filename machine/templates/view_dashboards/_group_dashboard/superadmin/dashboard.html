@@ -146,6 +146,68 @@
         letter-spacing: -0.03em;
         font-variant-numeric: tabular-nums;
     }
+    .billing-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 0.85rem;
+        margin: 0 1.25rem 1rem;
+    }
+    .billing-metric {
+        padding: 0.85rem 1rem;
+        border-radius: 10px;
+        border: 1px solid rgba(11, 19, 15, 0.08);
+        background: #f7faf8;
+    }
+    .billing-metric .label {
+        display: block;
+        color: #6b7280;
+        font-size: 0.72rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        margin-bottom: 0.35rem;
+    }
+    .billing-metric .value {
+        color: #072F1F;
+        font-size: 1.35rem;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums;
+    }
+    .billing-banner {
+        margin: 0 1.25rem 1rem;
+        padding: 0.85rem 1rem;
+        border-radius: 10px;
+        border: 1px solid transparent;
+        font-size: 0.92rem;
+        line-height: 1.45;
+    }
+    .billing-banner.ok {
+        background: rgba(22, 163, 74, 0.08);
+        border-color: rgba(22, 163, 74, 0.22);
+        color: #14532d;
+    }
+    .billing-banner.low {
+        background: rgba(217, 119, 6, 0.1);
+        border-color: rgba(217, 119, 6, 0.28);
+        color: #92400e;
+    }
+    .billing-banner.critical,
+    .billing-banner.error {
+        background: rgba(220, 38, 38, 0.08);
+        border-color: rgba(220, 38, 38, 0.25);
+        color: #991b1b;
+    }
+    @media (max-width: 991.98px) {
+        .billing-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+    @media (max-width: 575.98px) {
+        .billing-grid {
+            grid-template-columns: 1fr;
+        }
+    }
     .cost-chart-wrap {
         margin: 0 1.25rem 0.85rem;
         padding: 0.35rem 0.45rem 0.15rem;
@@ -243,6 +305,66 @@
         <i class="bi bi-arrow-right" aria-hidden="true"></i>
     </a>
 </div>
+
+{% if billing %}
+<section class="table-card-custom dash-enter mb-4" style="--enter: 60ms" aria-label="Alibaba overdue status">
+    <div class="table-header-control">
+        <div>
+            <h2 class="card-title mb-0">Alibaba overdue check</h2>
+            <p class="cost-hero">{{ billing.overdue_label }}</p>
+            <p class="text-muted-green small mb-0">
+                Live bill status from Alibaba{% if billing.cycle %} for {{ billing.cycle }}{% endif %}{% if billing.currency %} ({{ billing.currency }}){% endif %}.
+                Unsettled this month is not overdue. Overdue means an unpaid bill after settlement failed, or a computer already Expired.
+            </p>
+        </div>
+    </div>
+    <div class="billing-grid">
+        <div class="billing-metric">
+            <span class="label">Overdue</span>
+            <span class="value">{{ billing.overdue_label }}</span>
+        </div>
+        <div class="billing-metric">
+            <span class="label">Unsettled this month</span>
+            <span class="value">{{ billing.pending_label|default:"—" }}</span>
+        </div>
+        <div class="billing-metric">
+            <span class="label">Paid this month</span>
+            <span class="value">{{ billing.paid_label|default:"—" }}</span>
+        </div>
+        <div class="billing-metric">
+            <span class="label">Cash balance</span>
+            <span class="value">{{ billing.cash_label }}</span>
+        </div>
+    </div>
+    <div class="billing-banner {{ billing.level }}" role="status">
+        {{ billing.message }}
+    </div>
+    {% if billing.rows %}
+    <div class="table-responsive" style="margin: 0 1.25rem 1rem;">
+        <table class="table-custom">
+            <thead>
+                <tr>
+                    <th>Bill</th>
+                    <th>This month total</th>
+                    <th>Paid</th>
+                    <th>Unsettled</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in billing.rows %}
+                <tr>
+                    <td>{{ row.product }}</td>
+                    <td>{{ row.total_label }}</td>
+                    <td>{{ row.paid_label }}</td>
+                    <td>{{ row.pending_label }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+</section>
+{% endif %}
 
 <section class="table-card-custom dash-enter mb-4" style="--enter: 80ms" aria-label="Payment this month">
     <div class="table-header-control">

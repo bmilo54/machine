@@ -659,6 +659,7 @@ class RegionListView(GroupRequiredMixin, DashboardFormMixin, FormView):
             rows.append({
                 'region': region,
                 'networks': networks,
+                'leaderships': list(region.leaderships.select_related('user').order_by('display_name', 'user__username')),
                 'computers': VirtualMachine.objects.filter(region=region.region_id).exclude(vm_id='').count(),
                 'profiles': VMProfile.objects.filter(office_network__region=region).count(),
             })

@@ -4,6 +4,7 @@ import hmac
 import json
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
@@ -37,15 +38,22 @@ DIRECTORY_ID = settings.DIRECTORY_ID
 
 ECD_VERSION = "2020-09-30"
 EDS_USER_VERSION = "2021-03-08"
+BSS_VERSION = "2017-12-14"
 WUYING_DOWNLOAD_URL = "https://www.alibabacloud.com/en/product/cloud-desktop/download-client"
 WUYING_WEB_URL = "https://workspace.alibabacloud.com"
 # International-site accounts keep Wuying users in Singapore; China-site accounts use eds-user.cn-shanghai.aliyuncs.com.
 EDS_USER_HOST = getattr(settings, "EDS_USER_HOST", "eds-user.ap-southeast-1.aliyuncs.com")
 EDS_USER_REGION = EDS_USER_HOST.split(".")[1] if EDS_USER_HOST.count(".") >= 2 else REGION_ID
+# Billing API home site must match the account. International: business.ap-southeast-1.aliyuncs.com
+BSS_HOST = getattr(settings, "BSS_HOST", "business.ap-southeast-1.aliyuncs.com")
+BSS_REGION = BSS_HOST.split(".")[1] if BSS_HOST.count(".") >= 2 else "ap-southeast-1"
 WINDOWS_11_PRO_IMAGE_ID = "desktopimage-windows-11-64-asp"
 WINDOWS_11_PRO_GPU_IMAGE_ID = "desktopimage-windows-11-64-asp-gpu"
 WINDOWS_LANGUAGE = "en-US"
 DEFAULT_DESKTOP_TYPE = "eds.general.4c8g"
+# Mainland China regions do not sell General Office. Enterprise Office is the same 4 vCPU, 8 GB size there.
+MAINLAND_DESKTOP_TYPE = "eds.enterprise_office.4c8g"
+REGION_WORKERS = 8
 FALLBACK_POLICY_GROUP_ID = "system-all-enabled-policy"
 STATUS_FROM_CLOUD = {
     "Running": "Running",
@@ -151,7 +159,20 @@ def call_eds_user(action, extra=None):
     return call_alibaba("eds-user", EDS_USER_VERSION, action, extra, host=EDS_USER_HOST, region=EDS_USER_REGION)
 
 
-def call_alibaba(service, version, action, extra=None, host=None, region=None):
+def call_bss(action, extra=None):
+    """Billing OpenAPI. Success responses use Code \"200\", unlike ECD."""
+    return call_alibaba(
+        "business",
+        BSS_VERSION,
+        action,
+        extra,
+        host=BSS_HOST,
+        region=BSS_REGION,
+        allow_code_200=True,
+    )
+
+
+def call_alibaba(service, version, action, extra=None, host=None, region=None, allow_code_200=False):
     region = region or current_region()
     params = {
         "Action": action,
@@ -198,10 +219,117 @@ def call_alibaba(service, version, action, extra=None, host=None, region=None):
         ) from exc
     except URLError as exc:
         raise AlibabaApiError(f"Could not reach Alibaba Cloud: {exc.reason}") from exc
+    except TimeoutError as exc:
+        raise AlibabaApiError("Could not reach Alibaba Cloud: timed out") from exc
 
-    if payload.get("Code"):
-        raise AlibabaApiError(payload.get("Message") or "Alibaba Cloud request failed.", payload["Code"])
+    if payload.get("Success") is False:
+        raise AlibabaApiError(
+            payload.get("Message") or "Alibaba Cloud request failed.",
+            payload.get("Code") or "",
+        )
+    code = payload.get("Code")
+    if code and not (allow_code_200 and str(code) in {"200", "OK", "Success"}):
+        raise AlibabaApiError(payload.get("Message") or "Alibaba Cloud request failed.", code)
     return payload
+
+
+def parse_money_amount(value):
+    if value is None:
+        return None
+    text = str(value).strip().replace(",", "")
+    if not text:
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def query_account_balance():
+    """Live Alibaba account balance from QueryAccountBalance."""
+    payload = call_bss("QueryAccountBalance")
+    data = payload.get("Data") or {}
+    available = parse_money_amount(data.get("AvailableAmount"))
+    cash = parse_money_amount(data.get("AvailableCashAmount"))
+    credit = parse_money_amount(data.get("CreditAmount"))
+    currency = (data.get("Currency") or "USD").strip().upper() or "USD"
+    return {
+        "available": available,
+        "cash": cash,
+        "credit": credit,
+        "currency": currency,
+        "available_raw": data.get("AvailableAmount") or "",
+        "cash_raw": data.get("AvailableCashAmount") or "",
+        "credit_raw": data.get("CreditAmount") or "",
+    }
+
+
+def _bss_items(payload):
+    data = payload.get("Data") or {}
+    items = ((data.get("Items") or {}).get("Item")) or data.get("Items") or []
+    if isinstance(items, dict):
+        items = [items]
+    return data, items
+
+
+def query_bill_overview(billing_cycle):
+    """Product-level bill totals for one YYYY-MM cycle."""
+    payload = call_bss("QueryBillOverview", {"BillingCycle": billing_cycle})
+    _data, items = _bss_items(payload)
+    rows = []
+    outstanding = 0.0
+    paid = 0.0
+    after_tax = 0.0
+    currency = "USD"
+    for item in items:
+        currency = (item.get("Currency") or currency or "USD").strip().upper() or "USD"
+        row_outstanding = parse_money_amount(item.get("OutstandingAmount")) or 0.0
+        row_paid = parse_money_amount(item.get("PaymentAmount")) or 0.0
+        row_after_tax = parse_money_amount(item.get("AfterTaxAmount")) or 0.0
+        outstanding += row_outstanding
+        paid += row_paid
+        after_tax += row_after_tax
+        rows.append({
+            "product": item.get("ProductName") or item.get("ProductCode") or "Bill",
+            "detail": item.get("ProductDetail") or "",
+            "outstanding": row_outstanding,
+            "paid": row_paid,
+            "after_tax": row_after_tax,
+            "currency": currency,
+        })
+    return {
+        "cycle": billing_cycle,
+        "currency": currency,
+        "outstanding": outstanding,
+        "paid": paid,
+        "after_tax": after_tax,
+        "rows": rows,
+    }
+
+
+def query_bill_statuses(billing_cycle):
+    """Settlement bill rows for one YYYY-MM cycle, including PayUnclear / PayUnsettle."""
+    rows = []
+    page = 1
+    while page <= 20:
+        payload = call_bss("QueryBill", {
+            "BillingCycle": billing_cycle,
+            "PageNum": page,
+            "PageSize": 100,
+        })
+        data, items = _bss_items(payload)
+        for item in items:
+            rows.append({
+                "product": item.get("ProductName") or item.get("ProductCode") or "Bill",
+                "status": item.get("Status") or "",
+                "outstanding": parse_money_amount(item.get("OutstandingAmount")) or 0.0,
+                "currency": (item.get("Currency") or "USD").strip().upper() or "USD",
+            })
+        total = int(data.get("TotalCount") or 0)
+        if page * 100 >= total or not items:
+            break
+        page += 1
+    return rows
 
 
 def list_bundles():
@@ -227,8 +355,16 @@ def bundle_disks(bundle):
     return disks
 
 
-def resolve_desktop_spec(profile):
-    desktop_type = DEFAULT_DESKTOP_TYPE
+def default_desktop_type(network=None):
+    """The 4 vCPU, 8 GB office type this office network sells."""
+    sold = network.desktop_types if network is not None else None
+    if sold and DEFAULT_DESKTOP_TYPE not in sold and MAINLAND_DESKTOP_TYPE in sold:
+        return MAINLAND_DESKTOP_TYPE
+    return DEFAULT_DESKTOP_TYPE
+
+
+def resolve_desktop_spec(profile, network=None):
+    desktop_type = default_desktop_type(network)
     if profile and profile.instance_type_code and profile.instance_type_code.strip():
         desktop_type = profile.instance_type_code.strip()
     spec = DESKTOP_TYPE_SPECS.get(desktop_type)
@@ -767,36 +903,91 @@ def lock_browser_secure_dns(vm):
         raise AlibabaApiError("Alibaba is still applying the Secure DNS lock. Try again in a minute.")
 
 
-def sync_region(region):
-    """Load the office networks of one region and the desktop types each one sells."""
-    now = datetime.now(timezone.utc)
-    with in_region(region.region_id):
-        sites = describe_office_sites()
-        seen = []
+def fetch_region(region_id):
+    """Read one region from Alibaba. Does not touch the database, so it can run in a thread."""
+    with in_region(region_id):
+        sites = [site for site in describe_office_sites() if site.get("OfficeSiteId")]
+        types = {}
         for site in sites:
-            directory_id = site.get("OfficeSiteId") or ""
-            if not directory_id:
-                continue
-            network, _created = OfficeNetwork.objects.get_or_create(
-                directory_id=directory_id,
-                defaults={"region": region},
-            )
-            network.region = region
-            network.name = site.get("Name") or site.get("OfficeSiteName") or ""
-            network.status = site.get("Status") or ""
             try:
-                network.desktop_types = sold_desktop_types(directory_id)
-                network.types_synced = now
+                types[site["OfficeSiteId"]] = sold_desktop_types(site["OfficeSiteId"])
             except AlibabaApiError:
                 pass
-            network.save()
-            seen.append(directory_id)
-        OfficeNetwork.objects.filter(region=region).exclude(directory_id__in=seen).update(status="Missing")
-        if region.policy_group_id:
-            names = dict(describe_policy_groups())
-            region.policy_group_name = names.get(region.policy_group_id, "")
-            region.save(update_fields=["policy_group_name", "modified"])
+        return {"sites": sites, "types": types, "policies": dict(describe_policy_groups())}
+
+
+def store_region(region, found):
+    """Save what fetch_region read."""
+    now = datetime.now(timezone.utc)
+    seen = []
+    for site in found["sites"]:
+        directory_id = site["OfficeSiteId"]
+        network, _created = OfficeNetwork.objects.get_or_create(
+            directory_id=directory_id,
+            defaults={"region": region},
+        )
+        network.region = region
+        network.name = site.get("Name") or site.get("OfficeSiteName") or ""
+        network.status = site.get("Status") or ""
+        if directory_id in found["types"]:
+            network.desktop_types = found["types"][directory_id]
+            network.types_synced = now
+        network.save()
+        seen.append(directory_id)
+    OfficeNetwork.objects.filter(region=region).exclude(directory_id__in=seen).update(status="Missing")
+    if region.policy_group_id:
+        region.policy_group_name = found["policies"].get(region.policy_group_id, "")
+        region.save(update_fields=["policy_group_name", "modified"])
     return len(seen)
+
+
+def sync_region(region):
+    """Load the office networks of one region and the desktop types each one sells."""
+    return store_region(region, fetch_region(region.region_id))
+
+
+def run_in_regions(fetch, region_ids):
+    """
+    Call fetch(region_id) for several regions at once. Returns (region_id, result, error) in order.
+    fetch must not use the database.
+    """
+    def run(region_id):
+        try:
+            with in_region(region_id):
+                return region_id, fetch(region_id), None
+        except AlibabaApiError as exc:
+            return region_id, None, exc
+
+    region_ids = list(region_ids)
+    if len(region_ids) < 2:
+        return [run(region_id) for region_id in region_ids]
+    with ThreadPoolExecutor(max_workers=min(REGION_WORKERS, len(region_ids))) as pool:
+        return list(pool.map(run, region_ids))
+
+
+def open_regions(regions):
+    """
+    Turn on regions a leadership picked and load their office networks.
+    A region without its own policy starts with the home region's policy, so new
+    computers there keep the same recording and website rules.
+    Returns (opened, failed) where failed is a list of (region, error).
+    """
+    regions = {region.region_id: region for region in regions}
+    home_policy = desktop_policy_id(REGION_ID)
+    opened = []
+    failed = []
+    for region_id, found, error in run_in_regions(fetch_region, regions):
+        region = regions[region_id]
+        if error is not None:
+            failed.append((region, error))
+            continue
+        if not region.policy_group_id and home_policy != FALLBACK_POLICY_GROUP_ID and home_policy in found["policies"]:
+            region.policy_group_id = home_policy
+        region.enabled = True
+        region.save(update_fields=["enabled", "policy_group_id", "modified"])
+        store_region(region, found)
+        opened.append(region)
+    return opened, failed
 
 
 def create_simple_office_site(region, name, cidr_block="", vpc_type="standard", enable_internet=True):
@@ -1121,7 +1312,7 @@ def create_cloud_desktop(name, profile=None, end_user_id="", network=None):
 
 
 def _create_cloud_desktop(name, profile, end_user_id, network):
-    desktop_type, spec, system_disk, data_disk = resolve_desktop_spec(profile)
+    desktop_type, spec, system_disk, data_disk = resolve_desktop_spec(profile, network)
     if network.desktop_types and desktop_type not in network.desktop_types:
         raise AlibabaApiError(
             "{} does not sell this desktop type. Pick a profile made for that office network.".format(network)
@@ -1352,16 +1543,18 @@ def create_wuying_user(end_user_id, email, password, display_name=""):
 
 
 def each_region(fetch, region_ids=None):
-    """Run fetch(region_id) in every enabled region. One unreachable region does not hide the others."""
+    """
+    Run fetch(region_id) in every enabled region, several at a time. fetch must not use the database.
+    One unreachable region does not hide the others.
+    """
     region_ids = region_ids or enabled_region_ids()
     results = []
     errors = []
-    for region_id in region_ids:
-        try:
-            with in_region(region_id):
-                results.extend(fetch(region_id))
-        except AlibabaApiError as exc:
-            errors.append(exc)
+    for _region_id, found, error in run_in_regions(fetch, region_ids):
+        if error is not None:
+            errors.append(error)
+        else:
+            results.extend(found)
     if errors and len(errors) == len(region_ids):
         raise errors[0]
     return results
@@ -1440,21 +1633,23 @@ def describe_desktops():
     networks = enabled_networks()
     if not networks:
         return _describe_desktops(DIRECTORY_ID if DIRECTORY_ID != "xxxx" else "")
-    desktops = []
-    errors = []
+    directories = {}
     for network in networks:
-        try:
-            with in_region(network.region.region_id):
-                found = _describe_desktops(network.directory_id)
-        except AlibabaApiError as exc:
-            errors.append(exc)
-            continue
-        for desktop in found:
-            desktop["_region"] = network.region.region_id
-        desktops.extend(found)
-    if errors and len(errors) == len(networks):
-        raise errors[0]
-    return desktops
+        directories.setdefault(network.region.region_id, []).append(network.directory_id)
+
+    def fetch(region_id):
+        found = []
+        failures = []
+        for directory_id in directories[region_id]:
+            try:
+                found.extend(_describe_desktops(directory_id))
+            except AlibabaApiError as exc:
+                failures.append(exc)
+        if failures and len(failures) == len(directories[region_id]):
+            raise failures[0]
+        return found
+
+    return each_region(fetch, list(directories))
 
 
 def _describe_desktops(directory_id):

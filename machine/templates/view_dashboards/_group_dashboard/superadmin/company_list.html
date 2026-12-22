@@ -32,6 +32,7 @@
                 <tr>
                     <th>Leadership</th>
                     <th>Login</th>
+                    <th>Regions chosen</th>
                     <th>Desktops</th>
                     <th>Status</th>
                     <th class="text-center">Action</th>
@@ -42,6 +43,16 @@
                 <tr>
                     <td>{{ row.display_name|default:row.user.username }}</td>
                     <td>{{ row.user.username }}</td>
+                    <td>
+                        {% for region in row.regions.all %}
+                        <div class="mb-1">
+                            {{ region.name|default:region.region_id }}
+                            <div class="table-user-sub">{{ region.region_id }}{% if not region.enabled %} · turned off{% endif %}</div>
+                        </div>
+                        {% empty %}
+                        <span class="text-muted-green">None chosen yet</span>
+                        {% endfor %}
+                    </td>
                     <td>{{ row.desktop_count }}</td>
                     <td>{% if row.is_active %}Active{% else %}Off{% endif %}</td>
                     <td class="text-center">
@@ -52,7 +63,7 @@
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="5" class="text-center py-4">No leadership accounts yet.</td>
+                    <td colspan="6" class="text-center py-4">No leadership accounts yet.</td>
                 </tr>
                 {% endfor %}
             </tbody>
