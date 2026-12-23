@@ -84,7 +84,8 @@ class AgentTests(TestCase):
         company = Company.objects.create(name="Agent test", slug="agent-test")
         self.vm.leadership = Leadership.objects.create(company=company, user=lead)
         self.vm.save()
-        page = self.client.get(reverse("view_dashboards:productivity"))
+        with patch("view_dashboards.productivity.views.sync_desktops_if_stale"):
+            page = self.client.get(reverse("view_dashboards:productivity"))
         self.assertContains(page, "VM A")
         self.assertNotContains(page, "VM B")
         self.assertNotContains(page, "agent_install")
@@ -97,24 +98,41 @@ class AgentTests(TestCase):
 
     def test_install_then_first_report_shows_the_window(self):
         self.login("agent-admin", "superadmin")
-        with patch("view_dashboards.productivity.views.start_powershell", return_value="t-1") as start:
+        with patch("view_dashboards.productivity.views.refresh_desktop", side_effect=lambda vm: vm), \
+                patch("view_dashboards.productivity.views.start_powershell", return_value="t-1") as start:
             self.client.post(reverse("view_dashboards:agent_install", args=[self.vm.pk]), secure=True)
         script = start.call_args.args[1]
         self.assertIn("'https://testserver'", script)
         self.assertIn(agent_token(self.vm), script)
-        with patch("view_dashboards.productivity.views.powershell_result", return_value=(False, "")):
+        with patch("view_dashboards.productivity.views.sync_desktops_if_stale"), \
+                patch("view_dashboards.productivity.views.powershell_result", return_value=(False, "")):
             self.assertContains(self.client.get(reverse("view_dashboards:productivity")), "Installing")
         self.report(agent_token(self.vm), body={"samples": [sample(0, title="<b>Inbox</b>")]})
-        page = self.client.get(reverse("view_dashboards:productivity"))
+        with patch("view_dashboards.productivity.views.sync_desktops_if_stale"):
+            page = self.client.get(reverse("view_dashboards:productivity"))
         self.assertContains(page, "&lt;b&gt;Inbox&lt;/b&gt;")
         self.device.refresh_from_db()
         self.assertTrue(self.device.installed)
         detail = self.client.get(reverse("view_dashboards:productivity_detail", args=[self.vm.pk]))
         self.assertContains(detail, "Google Chrome")
 
+    def test_stopped_computer_shows_a_red_button_and_cannot_install(self):
+        self.login("agent-admin", "superadmin")
+        VirtualMachine.objects.filter(pk=self.vm.pk).update(status="Stopped")
+        with patch("view_dashboards.productivity.views.sync_desktops_if_stale"), \
+                patch("view_dashboards.productivity.views.refresh_desktop", side_effect=lambda vm: vm), \
+                patch("view_dashboards.productivity.views.start_powershell") as start:
+            page = self.client.get(reverse("view_dashboards:productivity"))
+            self.assertContains(page, "btn-danger")
+            self.assertContains(page, "VM not started yet")
+            self.assertNotContains(page, 'action="/productivity/{}/install/"'.format(self.vm.pk))
+            self.client.post(reverse("view_dashboards:agent_install", args=[self.vm.pk]), secure=True)
+        start.assert_not_called()
+
     def test_install_is_refused_from_a_local_dashboard(self):
         self.login("agent-admin", "superadmin")
-        with patch("view_dashboards.productivity.views.start_powershell") as start:
+        with patch("view_dashboards.productivity.views.refresh_desktop", side_effect=lambda vm: vm), \
+                patch("view_dashboards.productivity.views.start_powershell") as start:
             self.client.post(reverse("view_dashboards:agent_install", args=[self.vm.pk]))
         start.assert_not_called()
 
@@ -123,12 +141,14 @@ class AgentTests(TestCase):
         AgentDevice.objects.filter(pk=self.device.pk).update(
             job_id="t-1", job_kind="install", job_started=timezone.now()
         )
-        with patch("view_dashboards.productivity.views.powershell_result", return_value=(True, "agent failed: no route")):
+        with patch("view_dashboards.productivity.views.sync_desktops_if_stale"), \
+                patch("view_dashboards.productivity.views.powershell_result", return_value=(True, "agent failed: no route")):
             self.assertContains(self.client.get(reverse("view_dashboards:productivity")), "agent failed: no route")
         AgentDevice.objects.create(
             virtual_machine=self.other, job_id="t-2", job_kind="remove", job_started=timezone.now()
         )
-        with patch("view_dashboards.productivity.views.powershell_result", return_value=(True, "")):
+        with patch("view_dashboards.productivity.views.sync_desktops_if_stale"), \
+                patch("view_dashboards.productivity.views.powershell_result", return_value=(True, "")):
             self.client.get(reverse("view_dashboards:productivity"))
         self.assertEqual(self.report(agent_token(self.other), desktop="ecd-b").status_code, 403)
 

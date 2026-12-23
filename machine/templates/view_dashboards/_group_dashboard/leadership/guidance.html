@@ -79,10 +79,17 @@
             <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:lead_recording_list' %}"><i class="bi bi-camera-video" aria-hidden="true"></i> Open recordings</a>
         </li>
         {% endif %}
+        {% if can_monitoring_view %}
+        <li class="mb-4">
+            <strong>See what your workers have open, and how long they were active.</strong>
+            <p class="mb-1">Productivity shows the app and window in front on each of your computers, and the active and idle time for the day. Idle means no keyboard or mouse for 2 minutes. The page updates itself. Details shows the apps, windows and a timeline for one day. The superadmin installs the monitoring program. A computer shows nothing until that is done and the worker is signed in.</p>
+            <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:productivity' %}"><i class="bi bi-bar-chart" aria-hidden="true"></i> Open Productivity</a>
+        </li>
+        {% endif %}
         {% if can_reports_view %}
         <li class="mb-4">
             <strong>Open Report to read what your workers did.</strong>
-            <p class="mb-1">Report opens on the last 7 days and shows the written analysis for your computers. Choose another From and To date, then Show, when you need a different range. Download report saves that written report as a text file.</p>
+            <p class="mb-1">Report opens on the last 7 days, grouped by day, with one card per worker. Choose another From and To date, then Show, when you need a different range. Timeline opens the minute-by-minute notes. Download report saves that written report as a text file.</p>
             <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:lead_report_list' %}"><i class="bi bi-file-earmark-text" aria-hidden="true"></i> Open report</a>
         </li>
         {% endif %}

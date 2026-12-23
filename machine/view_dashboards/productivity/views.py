@@ -25,7 +25,8 @@ from apps.virtuals.agent import (
 )
 from apps.virtuals.models import AgentDevice, VirtualMachine
 from core.mixins import DashboardMixin, GroupRequiredMixin, MonitoringAccessMixin
-from view_api.views import AlibabaApiError, powershell_result, start_powershell, write_log
+from view_api.views import AlibabaApiError, powershell_result, refresh_desktop, start_powershell, write_log
+from view_dashboards.helpers import sync_desktops_if_stale
 
 JOB_LIMIT = timedelta(minutes=10)
 TIMELINE_ROWS = 200
@@ -69,6 +70,14 @@ def check_job(device):
 
 class ProductivityView(MonitoringAccessMixin, TemplateView):
     template_name = "view_dashboards/_group_dashboard/shared/productivity.html"
+
+    def get(self, request, *args, **kwargs):
+        # The buttons depend on whether each computer is on, so keep the saved status fresh.
+        try:
+            sync_desktops_if_stale()
+        except AlibabaApiError:
+            pass
+        return super(ProductivityView, self).get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         context = super(ProductivityView, self).get_context_data(**kwargs)
@@ -139,6 +148,13 @@ class AgentJobView(GroupRequiredMixin, DashboardMixin, View):
     def post(self, request, pk):
         vm = get_object_or_404(VirtualMachine, pk=pk)
         back = HttpResponseRedirect(reverse("view_dashboards:productivity"))
+        try:
+            vm = refresh_desktop(vm) or vm
+        except AlibabaApiError:
+            pass
+        if vm.status != "Running":
+            messages.error(request, "Start this computer first.")
+            return back
         script = self.script(request, vm)
         if not script:
             return back

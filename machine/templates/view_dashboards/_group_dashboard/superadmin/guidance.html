@@ -64,9 +64,14 @@
             <p class="mb-1">The session is recorded and the person sees a notice. A short piece stays on the computer until they leave the session in the browser. That leave leaves the computer Running, and the video uploads afterwards. Keep it Running for a few minutes so the upload can finish. Stopping or shutting down ends the upload, and that video does not arrive. Open Recordings after the upload. Play watches the video here. Download saves the file. Videos are kept for about 15 days.</p>
             <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:recording_list' %}"><i class="bi bi-camera-video" aria-hidden="true"></i> Open recordings</a>
         </li>
+        <li class="mb-4">
+            <strong>Install the monitoring program on each computer.</strong>
+            <p class="mb-1">Open Productivity, start the computer, and choose Install. A red VM not started yet means the computer is off, so start it first. The program reports which app and window are in front, and whether the keyboard and mouse have been still for 2 minutes. It does not read keystrokes or take screenshots. It starts by itself when the worker signs in. The page updates itself every few seconds. Details shows the apps, windows and a timeline for one day. Remove takes the program off that computer. Leadership with Monitoring can see the same page for their own computers, but cannot install or remove. Tell workers that their computers are monitored.</p>
+            <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:productivity' %}"><i class="bi bi-bar-chart" aria-hidden="true"></i> Open Productivity</a>
+        </li>
         <li class="mb-0">
             <strong>Open Report to read what people did on their computers.</strong>
-            <p class="mb-1">Report opens on the last 7 days and shows the AI analysis that is already written. A server job can analyse new recordings automatically every few minutes after they upload. Choose another From and To date, then Show, when you need a different range. Write the work report still reads anything left unread in that range. Download report saves that written report as a text file. The written report stays after the video is deleted.</p>
+            <p class="mb-1">Report opens on the last 7 days, grouped by day, with one card per worker. A server job can analyse new recordings automatically every few minutes after they upload. Choose another From and To date, then Show, when you need a different range. Write the work report still reads anything left unread in that range. Timeline opens the minute-by-minute notes. Download report saves that written report as a text file. The written report stays after the video is deleted.</p>
             <a class="btn-table-action guidance-step" href="{% url 'view_dashboards:report_list' %}"><i class="bi bi-file-earmark-text" aria-hidden="true"></i> Open report</a>
         </li>
     </ol>
