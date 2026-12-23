@@ -114,7 +114,7 @@
                 </button>
             </div>
         {% elif row.vm.status == 'Stopped' %}
-            <form method="post" action="{% url 'view_dashboards:my_computer_start' row.vm.pk %}">
+            <form method="post" action="{% url 'view_dashboards:my_computer_start' row.vm.pk %}" data-start-form>
                 {% csrf_token %}
                 <button class="btn btn-success w-100" type="submit">
                     <i class="bi bi-power me-1"></i> Turn on
@@ -164,8 +164,33 @@
 {% block extra_js %}
 <script>
 (function () {
+    document.querySelectorAll("[data-start-form]").forEach(function (form) {
+        form.addEventListener("submit", function () {
+            var button = form.querySelector("button[type=submit]");
+            if (!button || button.disabled) return;
+            button.disabled = true;
+            button.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span> Turning on';
+        });
+    });
     if (document.querySelector("[data-auto-refresh]")) {
-        setTimeout(function () { window.location.reload(); }, 8000);
+        var tries = 0;
+        function pollStatus() {
+            fetch("{% url 'view_dashboards:my_computer_status' %}", {headers: {"Accept": "application/json"}})
+                .then(function (response) { return response.json(); })
+                .then(function (payload) {
+                    if (!payload.any_busy) {
+                        window.location.reload();
+                        return;
+                    }
+                    tries += 1;
+                    if (tries < 40) setTimeout(pollStatus, 3000);
+                })
+                .catch(function () {
+                    tries += 1;
+                    if (tries < 40) setTimeout(pollStatus, 3000);
+                });
+        }
+        setTimeout(pollStatus, 3000);
     }
     var modal = document.getElementById("turnOffModal");
     if (!modal) return;

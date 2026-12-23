@@ -166,7 +166,7 @@
         </div>
     </div>
     <div class="connect-stage" id="connect-stage">
-        <iframe id="session-iframe" title="{{ computer.name|default:'My computer' }}" allow="clipboard-read; clipboard-write; fullscreen; microphone *; camera *; autoplay"></iframe>
+        <iframe id="session-iframe" title="{{ computer.name|default:'My computer' }}" tabindex="0" allow="clipboard-read; clipboard-write; fullscreen; microphone *; camera *; autoplay"></iframe>
         {% if sdk_ready %}
         <div class="connect-notice" data-state="loading">
             <span class="connect-spinner" aria-hidden="true"></span>
@@ -207,10 +207,14 @@
     var session = null;
     var retried = false;
     var leaving = false;
+    var switching = false;
     var connected = false;
     var timer = null;
     var resizeTimer = null;
     var lastResolution = "";
+    var frame = document.getElementById("session-iframe");
+    var wasHidden = document.hidden;
+    var resumeTimer = null;
 
     function show(state, text) {
         loading.hidden = state !== "loading";
@@ -273,10 +277,54 @@
         });
     }
 
+    function focusSession() {
+        if (!frame) return;
+        try { frame.focus(); } catch (error) {}
+        try {
+            if (frame.contentWindow) frame.contentWindow.focus();
+        } catch (error) {}
+    }
+
+    function stopSession() {
+        if (!session) return;
+        switching = true;
+        try { session.stop(); } catch (error) {}
+        session = null;
+    }
+
+    function markConnected() {
+        connected = true;
+        switching = false;
+        retried = false;
+        clearTimeout(timer);
+        show("connected");
+        focusSession();
+        scheduleResolution(true);
+        setTimeout(function () { scheduleResolution(true); }, 400);
+        setTimeout(function () { scheduleResolution(true); }, 1200);
+        setTimeout(focusSession, 300);
+    }
+
+    function resumeAfterSwitch() {
+        if (leaving || document.hidden) return;
+        clearTimeout(resumeTimer);
+        resumeTimer = setTimeout(function () {
+            if (leaving || document.hidden) return;
+            if (!connected || !session) {
+                retried = false;
+                connect();
+                return;
+            }
+            focusSession();
+            scheduleResolution(true);
+        }, 80);
+    }
+
     function connect() {
         show("loading");
         connected = false;
         lastResolution = "";
+        stopSession();
         fetchCode().then(function (ticket) {
             session = Wuying.WebSDK.createSession("computer-" + config.desktopId, {
                 openType: "inline",
@@ -287,30 +335,20 @@
                 regionId: config.regionId,
                 isOverseas: config.overseas,
                 logDisabled: true,
-                userInfo: {ticket: ticket},
+                userInfo: {ticket: ticket, authCode: ticket},
                 desktopInfo: {desktopId: config.desktopId, loginRegionId: config.regionId},
                 uiConfig: {
                     toolbar: {visible: false},
                     language: "en-US",
                     reconnectType: "simple",
                     exitCheck: false,
-                    // Match the cloud PC to the browser window size on first connect.
                     defaultResolution: "A"
                 }
             });
-            session.addHandle("onConnected", function () {
-                connected = true;
-                retried = false;
-                clearTimeout(timer);
-                show("connected");
-                scheduleResolution(true);
-                // Fullscreen / layout can settle a moment after the first frame.
-                setTimeout(function () { scheduleResolution(true); }, 400);
-                setTimeout(function () { scheduleResolution(true); }, 1200);
-            });
+            session.addHandle("onConnected", markConnected);
             session.addHandle("onDisConnected", function () {
                 connected = false;
-                if (!leaving) show("ended", "You are disconnected.");
+                if (!leaving && !switching) show("ended", "You are disconnected.");
             });
             session.addHandle("onError", function (data) {
                 var code = data && (data.code || data.errorCode || "");
@@ -319,17 +357,33 @@
                     connect();
                     return;
                 }
+                switching = false;
                 clearTimeout(timer);
                 show("ended", "Your computer could not be opened. Try again, or ask your administrator.");
             });
+            session.addHandle("getConnectionTicketInfo", function (data) {
+                if (data && data.status === "error") {
+                    switching = false;
+                    clearTimeout(timer);
+                    show("ended", "Your computer could not be opened. Try again, or ask your administrator.");
+                }
+            });
+            if (typeof session.addConnectionListener === "function") {
+                session.addConnectionListener("onFirstFrameDecodeSuccess", function () {
+                    if (!connected) markConnected();
+                });
+            }
             session.start();
-            loading.hidden = true;
             status.textContent = "Connecting…";
             clearTimeout(timer);
             timer = setTimeout(function () {
-                if (!connected) show("ended", "Your computer took too long to open. Try again.");
+                if (!connected) {
+                    switching = false;
+                    show("ended", "Your computer took too long to open. Try again.");
+                }
             }, 45000);
         }).catch(function (error) {
+            switching = false;
             show("ended", error.message);
         });
     }
@@ -350,6 +404,7 @@
         setFullscreenUi(active);
         scheduleResolution(true);
         setTimeout(function () { scheduleResolution(true); }, 300);
+        setTimeout(focusSession, 350);
     });
     window.addEventListener("resize", function () {
         scheduleResolution(false);
@@ -359,6 +414,35 @@
             scheduleResolution(false);
         }).observe(stage);
     }
+    stage.addEventListener("mousedown", focusSession);
+    window.addEventListener("focus", function () {
+        if (!connected || !session) {
+            resumeAfterSwitch();
+            return;
+        }
+        focusSession();
+    });
+    window.addEventListener("pageshow", function (event) {
+        if (event.persisted) leaving = false;
+        resumeAfterSwitch();
+    });
+    document.addEventListener("visibilitychange", function () {
+        if (document.hidden) {
+            wasHidden = true;
+            return;
+        }
+        if (wasHidden) {
+            wasHidden = false;
+            resumeAfterSwitch();
+        }
+    });
+    window.addEventListener("pagehide", function (event) {
+        // Keep the session when the browser only hides the page, for example
+        // while the worker switches to a chat window and comes back.
+        if (event.persisted) return;
+        leaving = true;
+        stopSession();
+    });
     var leaveBtn = document.querySelector("[data-leave]");
     var leaveModal = document.querySelector("[data-leave-modal]");
     var leaveCancel = document.querySelector("[data-leave-cancel]");
@@ -382,9 +466,7 @@
     if (leaveConfirm) {
         leaveConfirm.addEventListener("click", function () {
             leaving = true;
-            if (session) {
-                try { session.stop(); } catch (error) {}
-            }
+            stopSession();
         });
     }
     document.querySelector("[data-reconnect]").addEventListener("click", function () {

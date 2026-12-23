@@ -118,6 +118,28 @@ class MyComputerStopView(WorkerRequiredMixin, View):
         return HttpResponseRedirect(back)
 
 
+class MyComputerStatusView(WorkerRequiredMixin, View):
+    def get(self, request):
+        rows = []
+        for vm in worker_desktops(request.user):
+            try:
+                vm = refresh_desktop(vm) or vm
+            except AlibabaApiError:
+                pass
+            rows.append({
+                "id": vm.pk,
+                "status": vm.status,
+                "label": WORKER_STATUS_LABELS.get(vm.status, "Not available"),
+                "busy": vm.status in BUSY_STATUSES,
+                "running": vm.status == "Running",
+                "stopped": vm.status == "Stopped",
+            })
+        return JsonResponse({
+            "computers": rows,
+            "any_busy": any(row["busy"] for row in rows),
+        })
+
+
 class MyComputerConnectView(WorkerRequiredMixin, TemplateView):
     template_name = "view_dashboards/_group_dashboard/worker/connect.html"
 
@@ -127,12 +149,11 @@ class MyComputerConnectView(WorkerRequiredMixin, TemplateView):
         return super(MyComputerConnectView, self).dispatch(request, *args, **kwargs)
 
     def get(self, request, *args, **kwargs):
-        if self.vm.status != "Running":
-            try:
-                refresh_desktop(self.vm)
-            except AlibabaApiError:
-                pass
-        if self.vm.status != "Running":
+        try:
+            refreshed = refresh_desktop(self.vm)
+        except AlibabaApiError:
+            refreshed = self.vm
+        if refreshed is None or self.vm.status != "Running":
             messages.info(request, "Turn on your computer first.")
             return HttpResponseRedirect(reverse("view_dashboards:my_computer"))
         return super(MyComputerConnectView, self).get(request, *args, **kwargs)
@@ -157,7 +178,11 @@ class MyComputerConnectView(WorkerRequiredMixin, TemplateView):
 class MyComputerCodeView(WorkerRequiredMixin, View):
     def post(self, request, pk):
         vm = get_object_or_404(worker_desktops(request.user), pk=pk)
-        if vm.status != "Running":
+        try:
+            vm = refresh_desktop(vm) or vm
+        except AlibabaApiError:
+            pass
+        if vm is None or vm.status != "Running":
             return JsonResponse({"detail": "Turn on your computer first."}, status=409)
         try:
             ticket = desktop_auth_code(vm)
