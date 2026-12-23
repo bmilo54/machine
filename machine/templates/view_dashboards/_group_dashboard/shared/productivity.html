@@ -1,0 +1,105 @@
+{% extends "view_dashboards/base.html" %}
+{% load dashboard_time %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Productivity</h1>
+        <p class="page-subtitle">What each computer has open now, and how long it was active or idle. Idle means no keyboard or mouse for 2 minutes.</p>
+    </div>
+    <form method="get" class="d-flex align-items-center gap-2">
+        <input class="form-control" type="date" name="day" value="{{ day|date:'Y-m-d' }}" aria-label="Day" onchange="this.form.submit()">
+    </form>
+</div>
+
+<div class="table-card-custom">
+    <div class="table-responsive">
+        <table class="table-custom">
+            <thead>
+                <tr>
+                    <th>Worker</th>
+                    <th>Now</th>
+                    <th>Active</th>
+                    <th>Idle</th>
+                    <th>Most used</th>
+                    <th class="text-center">Action</th>
+                </tr>
+            </thead>
+            <tbody data-live-rows>
+                {% for row in rows %}
+                <tr>
+                    <td>
+                        <div class="table-user-name">{{ row.vm.user|default:"Unassigned" }}</div>
+                        <div class="table-user-sub">{{ row.vm.name|default:"Untitled" }}</div>
+                    </td>
+                    <td style="max-width: 22rem;">
+                        {% if row.online %}
+                            <span class="badge-table {% if row.device.is_idle %}pending{% else %}success{% endif %}">{% if row.device.is_idle %}Idle{% else %}Active{% endif %}</span>
+                            {{ row.app }}
+                            <div class="table-user-sub text-truncate" title="{{ row.device.title }}">{{ row.device.title }}</div>
+                        {% elif row.device.job_id %}
+                            <span class="badge-table pending">{% if row.device.job_kind == "remove" %}Removing…{% else %}Installing…{% endif %}</span>
+                        {% elif row.device.installed %}
+                            <span class="text-muted-green small">{% if row.device.last_seen %}Offline. Last seen {{ row.device.last_seen|dash_datetime }}{% else %}Installed. Waiting for the worker to sign in.{% endif %}</span>
+                        {% else %}
+                            <span class="text-muted-green small">Not installed</span>
+                        {% endif %}
+                        {% if row.device.job_error and is_superadmin %}
+                            <div class="small text-danger">{{ row.device.job_error }}</div>
+                        {% endif %}
+                    </td>
+                    <td>{% if row.active is not None %}{{ row.active|dash_duration }}{% else %}-{% endif %}</td>
+                    <td>{% if row.idle is not None %}{{ row.idle|dash_duration }}{% else %}-{% endif %}</td>
+                    <td>
+                        {% for name, length in row.apps %}
+                        <div class="small">{{ name }} <span class="text-muted-green">{{ length|dash_duration }}</span></div>
+                        {% empty %}-{% endfor %}
+                    </td>
+                    <td class="text-center">
+                        <div class="d-inline-flex flex-wrap justify-content-center gap-2">
+                            <a class="btn btn-outline-success btn-sm" href="{% url 'view_dashboards:productivity_detail' row.vm.pk %}?day={{ day|date:'Y-m-d' }}">Details</a>
+                            {% if is_superadmin and not row.device.job_id %}
+                                {% if row.device.installed %}
+                                <form method="post" action="{% url 'view_dashboards:agent_remove' row.vm.pk %}" onsubmit="return confirm('Remove the monitoring program from this computer?');">
+                                    {% csrf_token %}
+                                    <button class="btn btn-outline-danger btn-sm" type="submit" {% if row.vm.status != "Running" %}disabled title="Start this computer first"{% endif %}>Remove</button>
+                                </form>
+                                {% else %}
+                                <form method="post" action="{% url 'view_dashboards:agent_install' row.vm.pk %}">
+                                    {% csrf_token %}
+                                    <button class="btn btn-success btn-sm" type="submit" {% if row.vm.status != "Running" %}disabled title="Start this computer first"{% endif %}>Install</button>
+                                </form>
+                                {% endif %}
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="6" class="text-center py-4">No computers yet.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+{% if is_today %}
+<script>
+(function () {
+    // Reload only the rows, so the page stays where it is.
+    setInterval(function () {
+        if (document.hidden) return;
+        fetch(window.location.href, {credentials: "same-origin"})
+            .then(function (response) { return response.ok ? response.text() : ""; })
+            .then(function (html) {
+                var fresh = new DOMParser().parseFromString(html, "text/html").querySelector("[data-live-rows]");
+                var rows = document.querySelector("[data-live-rows]");
+                if (fresh && rows) rows.replaceWith(fresh);
+            })
+            .catch(function () {});
+    }, 10000);
+})();
+</script>
+{% endif %}
+{% endblock %}

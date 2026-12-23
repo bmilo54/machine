@@ -46,6 +46,12 @@
                 <span>Monitoring</span>
             </a>
         </li>
+        <li class="sidebar-menu-item">
+            <a href="{% url 'view_dashboards:productivity' %}" class="sidebar-menu-link {% if main_nav == 'productivity' %}active{% endif %}" title="Productivity">
+                <i class="bi bi-bar-chart"></i>
+                <span>Productivity</span>
+            </a>
+        </li>
         {% endif %}
         {% if can_recordings_view %}
         <li class="sidebar-menu-item">

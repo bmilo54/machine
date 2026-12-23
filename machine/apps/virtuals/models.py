@@ -184,6 +184,45 @@ class WorkReport(TimeStampedModel):
         return "{} {}".format(self.end_user_id, self.day)
 
 
+class AgentDevice(TimeStampedModel):
+    """The monitoring program inside one computer, and what it last reported."""
+
+    virtual_machine = models.OneToOneField(VirtualMachine, on_delete=models.CASCADE, related_name="agent")
+    app = models.CharField(max_length=100, blank=True)
+    title = models.CharField(max_length=300, blank=True)
+    is_idle = models.BooleanField(default=False)
+    last_seen = models.DateTimeField(null=True, blank=True)
+    installed = models.DateTimeField(null=True, blank=True)
+
+    # The install or remove command that is still running in the computer.
+    job_id = models.CharField(max_length=100, blank=True)
+    job_kind = models.CharField(max_length=10, blank=True)
+    job_started = models.DateTimeField(null=True, blank=True)
+    job_error = models.CharField(max_length=300, blank=True)
+
+    def __str__(self):
+        return "Agent on {}".format(self.virtual_machine)
+
+
+class AgentSpan(models.Model):
+    """One stretch of time with the same app, title and active/idle state."""
+
+    virtual_machine = models.ForeignKey(VirtualMachine, on_delete=models.CASCADE, related_name="agent_spans")
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="agent_spans")
+    app = models.CharField(max_length=100, blank=True)
+    title = models.CharField(max_length=300, blank=True)
+    is_idle = models.BooleanField(default=False)
+    started = models.DateTimeField()
+    ended = models.DateTimeField()
+
+    class Meta:
+        ordering = ["-started"]
+        indexes = [models.Index(fields=["virtual_machine", "ended"], name="agent_span_vm_ended")]
+
+    def __str__(self):
+        return "{} {}".format(self.app or "No window", self.started)
+
+
 class ActivityLog(TimeStampedModel):
     """
     操作审计日志表

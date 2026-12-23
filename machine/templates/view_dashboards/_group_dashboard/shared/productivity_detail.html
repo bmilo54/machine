@@ -1,0 +1,69 @@
+{% extends "view_dashboards/base.html" %}
+{% load dashboard_time %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">{{ desktop.user|default:"Unassigned" }}</h1>
+        <p class="page-subtitle">
+            {{ desktop.name|default:"Untitled" }} ·
+            {% if total %}Active {{ total.active|dash_duration }}, idle {{ total.idle|dash_duration }}{% else %}Nothing recorded on this day{% endif %}
+        </p>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <form method="get">
+            <input class="form-control" type="date" name="day" value="{{ day|date:'Y-m-d' }}" aria-label="Day" onchange="this.form.submit()">
+        </form>
+        <a class="btn btn-outline-success btn-sm" href="{% url 'view_dashboards:productivity' %}?day={{ day|date:'Y-m-d' }}">Back</a>
+    </div>
+</div>
+
+{% if total %}
+<div class="row g-3 mb-3">
+    <div class="col-lg-4">
+        <div class="card h-100">
+            <div class="card-header"><h2 class="card-title">Apps</h2></div>
+            {% for name, length in total.apps %}
+            <div class="d-flex justify-content-between gap-3 py-1"><span>{{ name }}</span><span class="text-muted-green">{{ length|dash_duration }}</span></div>
+            {% empty %}
+            <p class="mb-0 text-muted-green">No active time.</p>
+            {% endfor %}
+        </div>
+    </div>
+    <div class="col-lg-8">
+        <div class="card h-100">
+            <div class="card-header"><h2 class="card-title">Windows and pages</h2></div>
+            {% for row in titles %}
+            <div class="d-flex justify-content-between gap-3 py-1">
+                <span class="text-truncate" title="{{ row.title }}">{{ row.title }} <span class="text-muted-green small">{{ row.label }}</span></span>
+                <span class="text-muted-green text-nowrap">{{ row.total|dash_duration }}</span>
+            </div>
+            {% empty %}
+            <p class="mb-0 text-muted-green">No active time.</p>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+
+<div class="table-card-custom">
+    <div class="table-responsive">
+        <table class="table-custom">
+            <thead><tr><th>Time</th><th>Worker</th><th>State</th><th>App</th><th>Window</th><th>Length</th></tr></thead>
+            <tbody>
+                {% for span in timeline %}
+                <tr>
+                    <td class="text-nowrap">{{ span.started|time:"H:i:s" }}</td>
+                    <td>{{ span.user|default:"Unassigned" }}</td>
+                    <td><span class="badge-table {% if span.is_idle %}pending{% else %}success{% endif %}">{% if span.is_idle %}Idle{% else %}Active{% endif %}</span></td>
+                    <td>{{ span.label }}</td>
+                    <td style="max-width: 26rem;"><div class="text-truncate" title="{{ span.title }}">{{ span.title|default:"-" }}</div></td>
+                    <td class="text-nowrap">{{ span.length|dash_duration }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% if timeline|length == timeline_limit %}<p class="small text-muted-green mt-2">Showing the latest {{ timeline_limit }} entries. The totals above count the whole day.</p>{% endif %}
+{% endif %}
+{% endblock %}

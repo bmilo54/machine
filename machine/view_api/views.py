@@ -1052,6 +1052,56 @@ def lock_browser_secure_dns(vm):
         raise AlibabaApiError("Alibaba is still applying the Secure DNS lock. Try again in a minute.")
 
 
+def start_powershell(vm, script, timeout=120):
+    """Start a PowerShell script as SYSTEM in one Running computer. Returns the command ID without waiting."""
+    if refresh_desktop(vm) is None:
+        raise AlibabaApiError("This computer was released.")
+    if not vm.vm_id or vm.status != "Running":
+        raise AlibabaApiError("Start this computer first, then try again.")
+    with in_region(vm.region):
+        payload = call_ecd(
+            "RunCommand",
+            {
+                "Type": "RunPowerShellScript",
+                "CommandContent": base64.b64encode(script.encode("utf-8")).decode("ascii"),
+                "ContentEncoding": "Base64",
+                "CommandRole": "system",
+                "Timeout": timeout,
+                "DesktopId.1": vm.vm_id,
+            },
+        )
+    invoke_id = (payload.get("InvokeId") or "").strip()
+    if not invoke_id:
+        raise AlibabaApiError("The command did not start in this computer.")
+    return invoke_id
+
+
+def powershell_result(vm, invoke_id):
+    """Look once at a started script. Returns (finished, error text); the error is empty on success."""
+    with in_region(vm.region):
+        payload = call_ecd(
+            "DescribeInvocations",
+            {
+                "InvokeId": invoke_id,
+                "IncludeOutput": "true",
+                "IncludeInvokeDesktops": "true",
+                "ContentEncoding": "PlainText",
+                "MaxResults": 10,
+            },
+        )
+    invocations = payload.get("Invocations") or []
+    if not invocations:
+        return False, ""
+    desktops = invocations[0].get("InvokeDesktops") or []
+    desktop = desktops[0] if desktops else {}
+    status = (desktop.get("InvocationStatus") or invocations[0].get("InvocationStatus") or "").strip()
+    if status in ("", "Pending", "Running", "Stopping"):
+        return False, ""
+    if status in ("Success", "Finished") and desktop.get("ExitCode") in (0, "0", None, ""):
+        return True, ""
+    return True, (desktop.get("Output") or desktop.get("ErrorInfo") or desktop.get("ErrorCode") or status).strip()
+
+
 def fetch_region(region_id):
     """Read one region from Alibaba. Does not touch the database, so it can run in a thread."""
     with in_region(region_id):
