@@ -5,6 +5,7 @@ from view_dashboards.leadership.report_views import (
     LeadershipRecordingListView,
     LeadershipReportDownloadView,
     LeadershipReportListView,
+    LeadershipReportStatusView,
     LeadershipReportSummarizeView,
 )
 from view_dashboards.leadership.user_views import (
@@ -69,6 +70,7 @@ urlpatterns = [
     path(r"lead/recordings/", LeadershipRecordingListView.as_view(), name="lead_recording_list"),
     path(r"lead/report/", LeadershipReportListView.as_view(), name="lead_report_list"),
     path(r"lead/report/summarize/", LeadershipReportSummarizeView.as_view(), name="lead_report_summarize"),
+    path(r"lead/report/status/", LeadershipReportStatusView.as_view(), name="lead_report_status"),
     path(r"lead/report/download/", LeadershipReportDownloadView.as_view(), name="lead_report_download"),
     path(r"lead/monitoring/", MonitoringHubView.as_view(), name="lead_monitoring"),
     path(r"lead/monitoring/live/", MonitoringLiveView.as_view(), name="lead_monitoring_live"),

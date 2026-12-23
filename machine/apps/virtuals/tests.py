@@ -10,6 +10,7 @@ from django.utils import timezone
 from apps.profiles.models import Company, Leadership
 from apps.virtuals.agent import agent_script, agent_token, day_totals, record_samples
 from apps.virtuals.models import AgentDevice, AgentSpan, VirtualMachine
+from apps.virtuals.screen_summary import _read_frames, job_key
 
 
 def sample(age, app="chrome", title="Gmail", idle=0):
@@ -156,3 +157,47 @@ class AgentTests(TestCase):
         script = agent_script("install.ps1", server="https://example.com", desktop="ecd-a", token="a" * 64)
         self.assertNotIn("__", script)
         self.assertLess(len(script), 4000)
+
+
+@override_settings(ALLOWED_HOSTS=["testserver"])
+class ReportReadingTests(TestCase):
+    def test_unchanged_screens_are_not_read_again(self):
+        frames = ["a.jpg", "b.jpg", "c.jpg"]
+        with patch("apps.virtuals.screen_summary._signature", side_effect=[[1], [40], [40]]), \
+                patch("apps.virtuals.screen_summary._ask_screens", return_value=["Chrome", "Excel"]) as ask:
+            lines = _read_frames(frames, None)
+        ask.assert_called_once_with(["a.jpg", "b.jpg"])
+        self.assertEqual([line["text"] for line in lines], ["Chrome", "Excel"])
+        self.assertEqual(lines[1]["at"], "00:30")
+        self.assertEqual(lines[1]["until"], "01:00")
+
+    def test_write_report_starts_reading_and_returns(self):
+        admin = User.objects.create_user("report-admin")
+        admin.groups.add(Group.objects.get_or_create(name="superadmin")[0])
+        self.client.force_login(admin)
+        rows = [{"file_path": "a.mp4"}, {"file_path": "b.mp4"}]
+        with patch("view_dashboards.reports.views.recording_rows", return_value=rows), \
+                patch("view_dashboards.reports.views.start_reading", return_value=True) as start:
+            response = self.client.post(reverse("view_dashboards:report_summarize"), {
+                "from": "17/12/2026",
+                "to": "23/12/2026",
+            })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["remaining"], 2)
+        self.assertTrue(response.json()["started"])
+        start.assert_called_once()
+
+    def test_status_uses_the_running_job_count(self):
+        admin = User.objects.create_user("report-admin")
+        admin.groups.add(Group.objects.get_or_create(name="superadmin")[0])
+        self.client.force_login(admin)
+        from django.core.cache import cache
+        cache.set(job_key(admin.pk, "17/12/2026", "23/12/2026"), {"state": "running", "remaining": 4}, 60)
+        with patch("view_dashboards.reports.views.recording_rows") as rows:
+            response = self.client.get(reverse("view_dashboards:report_status"), {
+                "from": "17/12/2026",
+                "to": "23/12/2026",
+            })
+        rows.assert_not_called()
+        self.assertEqual(response.json()["remaining"], 4)
+        self.assertTrue(response.json()["running"])

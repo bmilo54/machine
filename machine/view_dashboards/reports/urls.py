@@ -7,6 +7,7 @@ from view_dashboards.reports.views import (
     RecordingSummarizeView,
     ReportDownloadView,
     ReportListView,
+    ReportStatusView,
     ReportSummarizeView,
     SignInHistoryView,
 )
@@ -18,6 +19,7 @@ urlpatterns = [
     path(r"recordings/media/", RecordingMediaView.as_view(), name="recording_media"),
     path(r"report/", ReportListView.as_view(), name="report_list"),
     path(r"report/summarize/", ReportSummarizeView.as_view(), name="report_summarize"),
+    path(r"report/status/", ReportStatusView.as_view(), name="report_status"),
     path(r"report/download/", ReportDownloadView.as_view(), name="report_download"),
     path(r"activity/", ActivityLogListView.as_view(), name="activity_list"),
 ]

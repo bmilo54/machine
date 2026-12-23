@@ -97,9 +97,11 @@
 {% if is_superadmin %}
     {% url 'view_dashboards:report_download' as download_url %}
     {% url 'view_dashboards:report_summarize' as summarize_url %}
+    {% url 'view_dashboards:report_status' as status_url %}
 {% else %}
     {% url 'view_dashboards:lead_report_download' as download_url %}
     {% url 'view_dashboards:lead_report_summarize' as summarize_url %}
+    {% url 'view_dashboards:lead_report_status' as status_url %}
 {% endif %}
 <div class="page-header">
     <div>
@@ -146,7 +148,7 @@
     <span data-summarize-status>Not read yet: {{ summaries_waiting }} recording{{ summaries_waiting|pluralize }} in this date range.</span>
     <button class="btn btn-success btn-sm" type="button" data-summarize>Write the work report</button>
 </div>
-<form method="post" action="{{ summarize_url }}" data-summarize-form hidden>
+<form method="post" action="{{ summarize_url }}" data-summarize-form data-status-url="{{ status_url }}" hidden>
     {% csrf_token %}
     <input type="hidden" name="from" value="{{ date_from }}">
     <input type="hidden" name="to" value="{{ date_to }}">
@@ -213,35 +215,75 @@
     var summarizeForm = document.querySelector("[data-summarize-form]");
     var summarizeStatus = document.querySelector("[data-summarize-status]");
     if (summarizeButton && summarizeForm) {
-        summarizeButton.addEventListener("click", function () {
-            summarizeButton.disabled = true;
-            var token = summarizeForm.querySelector("[name=csrfmiddlewaretoken]").value;
-            function step() {
-                if (summarizeStatus) summarizeStatus.textContent = "Reading a recording…";
-                fetch(summarizeForm.action, {
-                    method: "POST",
-                    credentials: "same-origin",
-                    headers: {"X-CSRFToken": token, "Accept": "application/json"},
-                    body: new FormData(summarizeForm)
-                }).then(function (response) {
-                    return response.json().then(function (payload) {
-                        if (!payload.ok) {
-                            throw new Error(payload.error || "The summary could not be written.");
-                        }
-                        if (payload.remaining > 0) {
-                            if (summarizeStatus) summarizeStatus.textContent = payload.remaining + " recording(s) left.";
-                            step();
-                            return;
-                        }
-                        window.location.reload();
-                    });
-                }).catch(function (error) {
+        var statusUrl = summarizeForm.getAttribute("data-status-url");
+        var query = "from=" + encodeURIComponent(summarizeForm.querySelector("[name=from]").value)
+            + "&to=" + encodeURIComponent(summarizeForm.querySelector("[name=to]").value)
+            + "&report_user=" + encodeURIComponent(summarizeForm.querySelector("[name=report_user]").value);
+        function showLeft(remaining) {
+            if (summarizeStatus) {
+                summarizeStatus.textContent = "Reading recordings. " + remaining + " left. You can leave this page.";
+            }
+        }
+        function watch() {
+            fetch(statusUrl + "?" + query, {credentials: "same-origin", headers: {"Accept": "application/json"}})
+                .then(function (response) { return response.json(); })
+                .then(function (payload) {
+                    if (!payload.ok) {
+                        throw new Error(payload.error || "The summary could not be written.");
+                    }
+                    if (payload.remaining > 0 && payload.running) {
+                        showLeft(payload.remaining);
+                        setTimeout(watch, 4000);
+                        return;
+                    }
+                    if (payload.remaining > 0) {
+                        if (summarizeStatus) summarizeStatus.textContent = payload.remaining + " recording(s) still not read.";
+                        summarizeButton.disabled = false;
+                        return;
+                    }
+                    window.location.reload();
+                })
+                .catch(function (error) {
                     if (summarizeStatus) summarizeStatus.textContent = error.message;
                     summarizeButton.disabled = false;
                 });
-            }
-            step();
+        }
+        summarizeButton.addEventListener("click", function () {
+            summarizeButton.disabled = true;
+            var token = summarizeForm.querySelector("[name=csrfmiddlewaretoken]").value;
+            if (summarizeStatus) summarizeStatus.textContent = "Starting…";
+            fetch(summarizeForm.action, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: {"X-CSRFToken": token, "Accept": "application/json"},
+                body: new FormData(summarizeForm)
+            }).then(function (response) {
+                return response.json().then(function (payload) {
+                    if (!payload.ok) {
+                        throw new Error(payload.error || "The summary could not be written.");
+                    }
+                    if (!payload.remaining) {
+                        window.location.reload();
+                        return;
+                    }
+                    showLeft(payload.remaining);
+                    watch();
+                });
+            }).catch(function (error) {
+                if (summarizeStatus) summarizeStatus.textContent = error.message;
+                summarizeButton.disabled = false;
+            });
         });
+        fetch(statusUrl + "?" + query, {credentials: "same-origin", headers: {"Accept": "application/json"}})
+            .then(function (response) { return response.json(); })
+            .then(function (payload) {
+                if (payload.ok && payload.running && payload.remaining > 0) {
+                    summarizeButton.disabled = true;
+                    showLeft(payload.remaining);
+                    watch();
+                }
+            })
+            .catch(function () {});
     }
 </script>
 {% endblock extra_js %}

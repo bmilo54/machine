@@ -9,13 +9,17 @@ from django.utils.timezone import localtime
 from django.views.generic import View
 from django.views.generic.base import TemplateView
 
-from apps.profiles.org import cloud_id_from_user_param, leadership_desktops, leadership_worker_users
+from django.contrib.auth.models import User
+
+from apps.profiles.org import cloud_id_from_user_param, leadership_desktops, leadership_for, leadership_worker_users
 from apps.virtuals.screen_summary import (
     display_date,
+    job_key,
     parse_date_range,
     pending_count,
+    reading_status,
     recording_rows,
-    summarize_next,
+    start_reading,
     work_notes,
 )
 from core.mixins import LeadershipRequiredMixin
@@ -221,41 +225,61 @@ class LeadershipReportSummarizeView(LeadershipRequiredMixin, View):
         if not allowed_desktops:
             return JsonResponse({"ok": True, "remaining": 0, "done": True, "processed": 0})
 
-        # Prefer one desktop at a time so Alibaba results stay scoped.
-        if report_user:
-            payload = summarize_next(selected_range[0], selected_range[1], report_user, "")
-            # Drop work outside our desktops by re-checking remaining on scoped rows.
+        try:
             rows = _scoped_recording_rows(
                 request.user, self.leadership, selected_range[0], selected_range[1], report_user
             )
-            remaining = pending_count(rows)
-            if payload.get("ok"):
-                payload["remaining"] = remaining
-                payload["done"] = remaining == 0
-            status = 200 if payload.get("ok") else 502
-            return JsonResponse(payload, status=status)
-
-        last_payload = {"ok": True, "remaining": 0, "done": True, "processed": 0}
-        for desktop_id in allowed_desktops:
-            payload = summarize_next(selected_range[0], selected_range[1], "", desktop_id)
-            last_payload = payload
-            if not payload.get("ok"):
-                return JsonResponse(payload, status=502)
-            if payload.get("processed") or payload.get("remaining", 0) > 0:
-                rows = _scoped_recording_rows(
-                    request.user, self.leadership, selected_range[0], selected_range[1], ""
-                )
-                remaining = pending_count(rows)
-                payload["remaining"] = remaining
-                payload["done"] = remaining == 0
-                return JsonResponse(payload)
-        rows = _scoped_recording_rows(
-            request.user, self.leadership, selected_range[0], selected_range[1], ""
-        )
+        except AlibabaApiError as exc:
+            return JsonResponse({"ok": False, "error": str(exc)}, status=502)
         remaining = pending_count(rows)
-        last_payload["remaining"] = remaining
-        last_payload["done"] = remaining == 0
-        return JsonResponse(last_payload)
+        if remaining == 0:
+            return JsonResponse({"ok": True, "remaining": 0, "done": True})
+        key = job_key(request.user.pk, selected_range[2], selected_range[3], report_user)
+        user_id = request.user.pk
+        start, end = selected_range[0], selected_range[1]
+
+        def load_rows():
+            user = User.objects.get(pk=user_id)
+            leadership = leadership_for(user)
+            return _scoped_recording_rows(user, leadership, start, end, report_user)
+
+        start_reading(key, load_rows)
+        return JsonResponse({"ok": True, "remaining": remaining, "started": True})
+
+
+class LeadershipReportStatusView(LeadershipRequiredMixin, View):
+    leadership_permission = ("reports", "view")
+
+    def get(self, request, *args, **kwargs):
+        selected_range, range_error = parse_date_range(request.GET.get("from"), request.GET.get("to"))
+        if selected_range is None:
+            return JsonResponse({"ok": False, "error": range_error or "Choose a start date and an end date first."}, status=400)
+        profile_rows = [
+            account.profile
+            for account in leadership_worker_users(self.leadership)
+            .exclude(profile__eds_end_user_id__isnull=True)
+            .exclude(profile__eds_end_user_id="")
+        ]
+        _report_user_pk, report_user = cloud_id_from_user_param(request.GET.get("report_user"), profile_rows)
+        status = reading_status(job_key(request.user.pk, selected_range[2], selected_range[3], report_user))
+        if status.get("state") == "error":
+            return JsonResponse({"ok": False, "error": status.get("error") or "The report could not be written."})
+        if status.get("state") == "running" and status.get("remaining") is not None:
+            remaining = status["remaining"]
+        else:
+            try:
+                rows = _scoped_recording_rows(
+                    request.user, self.leadership, selected_range[0], selected_range[1], report_user
+                )
+            except AlibabaApiError as exc:
+                return JsonResponse({"ok": False, "error": str(exc)}, status=502)
+            remaining = pending_count(rows)
+        return JsonResponse({
+            "ok": True,
+            "remaining": remaining,
+            "running": status.get("state") == "running",
+            "done": remaining == 0,
+        })
 
 
 class LeadershipReportDownloadView(LeadershipRequiredMixin, View):

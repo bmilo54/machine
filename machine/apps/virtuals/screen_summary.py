@@ -4,12 +4,14 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 from datetime import datetime, time, timedelta
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from django.conf import settings
 from django.core.cache import cache
+from django.db import close_old_connections
 from django.utils import timezone
 from django.utils.timezone import localtime
 from PIL import Image
@@ -21,11 +23,21 @@ from view_api.views import AlibabaApiError, describe_recordings, parse_alibaba_t
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 FRAME_EVERY_SECONDS = 30
 MAX_FRAMES = 24
+# Several changed screens go to Gemini together, so a recording needs fewer waits.
+FRAME_BATCH = 4
 LOCK_KEY = "screen-summary-lock"
+JOB_SECONDS = 3600
 SCREEN_PROMPT = (
     "This is one screenshot from a person's work computer. "
     "Reply with one short line naming the program in front and, if a browser is open, the website. "
     "If the screen is locked or unused, reply: Screen is idle. "
+    "Do not add any other words."
+)
+SCREENS_PROMPT = (
+    "These are {count} screenshots from a person's work computer, in time order. "
+    "Reply with exactly {count} lines, one for each picture, in the same order. "
+    "Each line names the program in front and, if a browser is open, the website. "
+    "If the screen is locked or unused, that line must be: Screen is idle. "
     "Do not add any other words."
 )
 REPORT_PROMPT = (
@@ -154,6 +166,74 @@ def summarize_next(start, end, end_user_id="", desktop_id=""):
     return analyse_pending(start, end, end_user_id=end_user_id, desktop_id=desktop_id, limit=1)
 
 
+def unread_rows(rows):
+    done = set(
+        ScreenSummary.objects.filter(
+            status="done",
+            file_path__in=[row["file_path"] for row in rows],
+        ).values_list("file_path", flat=True)
+    )
+    return [row for row in rows if row["file_path"] not in done]
+
+
+def job_key(user_id, date_from, date_to, report_user=""):
+    return "report-read-{}-{}-{}-{}".format(user_id, date_from, date_to, report_user or "all")
+
+
+def reading_status(key):
+    return cache.get(key) or {}
+
+
+def start_reading(key, load_rows):
+    """Read the unread recordings in the background. Returns False when this job is already running."""
+    if (cache.get(key) or {}).get("state") == "error":
+        cache.delete(key)
+    if not cache.add(key, {"state": "running", "remaining": None}, JOB_SECONDS):
+        return False
+    thread = threading.Thread(target=_read_in_background, args=(key, load_rows), daemon=True)
+    thread.start()
+    return True
+
+
+def _read_in_background(key, load_rows):
+    close_old_connections()
+    try:
+        if not gemini_key():
+            cache.set(key, {"state": "error", "error": "The Gemini key is missing from local.py."}, 600)
+            return
+        if not cache.add(LOCK_KEY, "1", JOB_SECONDS):
+            cache.set(key, {"state": "error", "error": "A report is already being written. Try again in a few minutes."}, 600)
+            return
+        touched = []
+        try:
+            waiting = unread_rows(load_rows())
+            while waiting:
+                cache.set(key, {"state": "running", "remaining": len(waiting)}, JOB_SECONDS)
+                row = waiting[0]
+                error = _summarize_one(row, polish=False)
+                if error:
+                    cache.set(key, {"state": "error", "error": error, "remaining": len(waiting)}, 600)
+                    return
+                touched.append(row)
+                waiting = waiting[1:]
+            seen = set()
+            for row in touched:
+                mark = (row.get("end_user_id") or "", localtime(row["started"]).date() if row.get("started") else None)
+                if mark in seen or mark[1] is None:
+                    continue
+                seen.add(mark)
+                _refresh_report(row, polish=True)
+            cache.delete(key)
+        finally:
+            cache.delete(LOCK_KEY)
+    except AlibabaApiError as exc:
+        cache.set(key, {"state": "error", "error": str(exc)}, 600)
+    except Exception:
+        cache.set(key, {"state": "error", "error": "The report could not be written. Try again."}, 600)
+    finally:
+        close_old_connections()
+
+
 def analyse_pending(start, end, end_user_id="", desktop_id="", limit=1):
     """Analyse unread recordings in a time range. Used by Report and the cron command."""
     if not gemini_key():
@@ -214,7 +294,7 @@ def _disk_free_bytes(path):
         return None
 
 
-def _summarize_one(row):
+def _summarize_one(row, polish=True):
     signed_url = recording_signed_url(row["file_path"])
     if not signed_url:
         _save(row, "failed", "This recording could not be opened.", [])
@@ -238,7 +318,7 @@ def _summarize_one(row):
         frames = _frames(video_path, folder)
         if not frames:
             _save(row, "done", "No picture in this recording.", [])
-            _refresh_report(row)
+            _refresh_report(row, polish=polish)
             return ""
         try:
             lines = _read_frames(frames, row.get("started"))
@@ -246,7 +326,7 @@ def _summarize_one(row):
             _save(row, "failed", str(exc), [])
             return str(exc)
         _save(row, "done", "", lines)
-        _refresh_report(row)
+        _refresh_report(row, polish=polish)
         return ""
     finally:
         shutil.rmtree(folder, ignore_errors=True)
@@ -301,26 +381,28 @@ def _frames(video_path, folder):
 
 
 def _read_frames(frames, started):
-    lines = []
+    shots = []
     previous = None
     for index, path in enumerate(frames):
         moment = _moment(started, index * FRAME_EVERY_SECONDS)
         signature = _signature(path)
         same = previous is not None and _same_screen(previous, signature)
         previous = signature
-        if same:
-            if lines:
-                lines[-1]["until"] = moment
+        if same and shots:
+            shots[-1]["until"] = moment
             continue
-        text = _ask_gemini(path)
+        shots.append({"at": moment, "until": moment, "path": path})
+    texts = _ask_screens([shot["path"] for shot in shots])
+    lines = []
+    for shot, text in zip(shots, texts):
         if lines and lines[-1]["text"] == text:
-            lines[-1]["until"] = moment
+            lines[-1]["until"] = shot["until"]
         else:
-            lines.append({"at": moment, "until": moment, "text": text})
+            lines.append({"at": shot["at"], "until": shot["until"], "text": text})
     return lines
 
 
-def _refresh_report(row):
+def _refresh_report(row, polish=True):
     started = row.get("started")
     end_user_id = row.get("end_user_id") or ""
     if started is None or not end_user_id:
@@ -341,6 +423,8 @@ def _refresh_report(row):
     person = row.get("username") or end_user_id
     if not notes:
         report = "Nothing was visible on the screen for this day."
+    elif not polish:
+        report = " ".join(notes)
     else:
         try:
             report = _ask_text(
@@ -401,6 +485,46 @@ def _same_screen(left, right):
 
 class GeminiError(Exception):
     pass
+
+
+def _ask_screens(paths):
+    texts = []
+    for start in range(0, len(paths), FRAME_BATCH):
+        batch = paths[start:start + FRAME_BATCH]
+        if len(batch) == 1:
+            texts.append(_ask_gemini(batch[0]))
+            continue
+        lines = _ask_gemini_many(batch)
+        if lines is None:
+            lines = [_ask_gemini(path) for path in batch]
+        texts.extend(lines)
+    return texts
+
+
+def _ask_gemini_many(paths):
+    parts = [{"text": SCREENS_PROMPT.format(count=len(paths))}]
+    for path in paths:
+        with open(path, "rb") as handle:
+            encoded = base64.b64encode(handle.read()).decode("ascii")
+        parts.append({"inline_data": {"mime_type": "image/jpeg", "data": encoded}})
+    body = {
+        "contents": [{"parts": parts}],
+        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 80 * len(paths)},
+    }
+    request = Request(
+        "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent".format(GEMINI_MODEL),
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json", "x-goog-api-key": gemini_key()},
+    )
+    try:
+        with urlopen(request, timeout=40) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (HTTPError, URLError, TimeoutError):
+        return None
+    lines = [line.strip()[:180] for line in _reply_text(payload).splitlines() if line.strip()]
+    if len(lines) != len(paths):
+        return None
+    return lines
 
 
 def _ask_gemini(path):
