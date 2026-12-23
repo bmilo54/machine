@@ -1,0 +1,247 @@
+{% extends "view_dashboards/base.html" %}
+{% load static %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'libs/flatpickr/flatpickr.min.css' %}">
+<style>
+    .report-filter {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        gap: 0.75rem;
+    }
+    .report-filter label {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+        font-size: 0.8125rem;
+        font-weight: 600;
+    }
+    .report-filter .form-control {
+        width: 9rem;
+    }
+    .report-filter .form-select {
+        width: 13rem;
+    }
+    .report-day {
+        margin: 1.75rem 0 0.75rem;
+        font-size: 0.9375rem;
+        font-weight: 700;
+    }
+    .report-card {
+        margin-bottom: 0.875rem;
+        padding: 1.25rem 1.5rem;
+        background: var(--card-background);
+        border: 1px solid var(--border-light);
+        border-radius: 16px;
+        box-shadow: var(--shadow-sm);
+    }
+    .report-person {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+    }
+    .report-avatar {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+        width: 38px;
+        height: 38px;
+        border-radius: 50%;
+        background: var(--sys-green-bg);
+        color: var(--brand-forest-medium);
+        font-weight: 700;
+    }
+    .report-text {
+        max-width: 80ch;
+        margin: 0.875rem 0 0;
+        line-height: 1.65;
+    }
+    .report-timeline {
+        margin-top: 0.875rem;
+        padding-top: 0.75rem;
+        border-top: 1px solid var(--border-light);
+        font-size: 0.8125rem;
+    }
+    .report-timeline summary {
+        width: fit-content;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    .report-timeline ol {
+        margin: 0.5rem 0 0;
+        padding: 0;
+        list-style: none;
+    }
+    .report-timeline li {
+        display: grid;
+        grid-template-columns: 6.5rem 1fr;
+        gap: 0.75rem;
+        padding: 0.4rem 0;
+    }
+    .report-timeline li + li {
+        border-top: 1px solid var(--border-light);
+    }
+    .report-time {
+        color: var(--text-muted-green);
+        font-variant-numeric: tabular-nums;
+    }
+    .report-idle {
+        color: var(--text-muted-green);
+    }
+</style>
+{% endblock extra_css %}
+
+{% block content %}
+{% if is_superadmin %}
+    {% url 'view_dashboards:report_download' as download_url %}
+    {% url 'view_dashboards:report_summarize' as summarize_url %}
+{% else %}
+    {% url 'view_dashboards:lead_report_download' as download_url %}
+    {% url 'view_dashboards:lead_report_summarize' as summarize_url %}
+{% endif %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Report</h1>
+        <p class="page-subtitle">What each worker did, written by AI from the screen recordings. A report stays after its video is deleted.</p>
+    </div>
+    {% if range_ready and work_notes %}
+    <a class="btn btn-outline-success btn-sm" href="{{ download_url }}?from={{ date_from|urlencode }}&amp;to={{ date_to|urlencode }}&amp;report_user={{ report_user_pk|urlencode }}"><i class="bi bi-download" aria-hidden="true"></i> Download report</a>
+    {% endif %}
+</div>
+
+<div class="card mb-3">
+    <form method="get" class="report-filter">
+        <label>
+            From
+            <input class="form-control" type="text" name="from" value="{{ date_from }}" placeholder="dd/mm/yyyy" inputmode="numeric" autocomplete="off" data-report-date required>
+        </label>
+        <label>
+            To
+            <input class="form-control" type="text" name="to" value="{{ date_to }}" placeholder="dd/mm/yyyy" inputmode="numeric" autocomplete="off" data-report-date required>
+        </label>
+        <label>
+            Worker
+            <select class="form-select" name="report_user">
+                <option value="">All workers</option>
+                {% for profile in wuying_users %}
+                <option value="{{ profile.user.pk }}" {% if report_user_pk == profile.user.pk|stringformat:"s" %}selected{% endif %}>{{ profile.user.username }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <button class="btn btn-success" type="submit">Show</button>
+    </form>
+</div>
+
+{% if range_error %}
+<div class="alert alert-warning">{{ range_error }}</div>
+{% endif %}
+{% if report_error %}
+<div class="alert alert-warning">Could not load this date range: {{ report_error }}</div>
+{% endif %}
+
+{% if range_ready and summaries_waiting %}
+<div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <span data-summarize-status>Not read yet: {{ summaries_waiting }} recording{{ summaries_waiting|pluralize }} in this date range.</span>
+    <button class="btn btn-success btn-sm" type="button" data-summarize>Write the work report</button>
+</div>
+<form method="post" action="{{ summarize_url }}" data-summarize-form hidden>
+    {% csrf_token %}
+    <input type="hidden" name="from" value="{{ date_from }}">
+    <input type="hidden" name="to" value="{{ date_to }}">
+    <input type="hidden" name="report_user" value="{{ report_user_pk }}">
+</form>
+{% endif %}
+
+{% if not range_ready %}
+{% if not range_error %}<p class="text-muted-green">Choose a start date and an end date, then click Show.</p>{% endif %}
+{% elif work_notes %}
+{% regroup work_notes by day as days %}
+{% for day in days %}
+<section>
+    <h2 class="report-day">{{ day.grouper|date:"l, d/m/Y" }}</h2>
+    {% for note in day.list %}
+    <article class="report-card">
+        <div class="report-person">
+            <span class="report-avatar" aria-hidden="true">{{ note.person|slice:":1"|upper }}</span>
+            <div>
+                <div class="table-user-name">{{ note.person }}</div>
+                {% if note.lines %}
+                {% with first=note.lines|first last=note.lines|last %}
+                <div class="table-user-sub">Seen from {{ first.at }} to {{ last.until|default:last.at }}</div>
+                {% endwith %}
+                {% endif %}
+            </div>
+        </div>
+        {% if note.report %}<p class="report-text">{{ note.report }}</p>{% endif %}
+        {% if note.lines %}
+        <details class="report-timeline" {% if not note.report %}open{% endif %}>
+            <summary>Timeline ({{ note.lines|length }})</summary>
+            <ol>
+                {% for line in note.lines %}
+                <li>
+                    <span class="report-time">{{ line.at }}{% if line.until and line.until != line.at %}–{{ line.until }}{% endif %}</span>
+                    <span {% if "screen is idle" in line.text|lower %}class="report-idle"{% endif %}>{{ line.text }}</span>
+                </li>
+                {% endfor %}
+            </ol>
+        </details>
+        {% elif not note.report %}
+        <p class="report-text text-muted-green">No picture in this recording.</p>
+        {% endif %}
+    </article>
+    {% endfor %}
+</section>
+{% endfor %}
+{% elif not summaries_waiting and not report_error %}
+<p class="text-muted-green">No recordings in this date range.</p>
+{% endif %}
+{% endblock content %}
+
+{% block extra_js %}
+<script src="{% static 'libs/flatpickr/flatpickr.min.js' %}"></script>
+<script>
+    if (window.flatpickr) {
+        flatpickr("[data-report-date]", {
+            dateFormat: "d/m/Y",
+            allowInput: true,
+            disableMobile: true
+        });
+    }
+    var summarizeButton = document.querySelector("[data-summarize]");
+    var summarizeForm = document.querySelector("[data-summarize-form]");
+    var summarizeStatus = document.querySelector("[data-summarize-status]");
+    if (summarizeButton && summarizeForm) {
+        summarizeButton.addEventListener("click", function () {
+            summarizeButton.disabled = true;
+            var token = summarizeForm.querySelector("[name=csrfmiddlewaretoken]").value;
+            function step() {
+                if (summarizeStatus) summarizeStatus.textContent = "Reading a recording…";
+                fetch(summarizeForm.action, {
+                    method: "POST",
+                    credentials: "same-origin",
+                    headers: {"X-CSRFToken": token, "Accept": "application/json"},
+                    body: new FormData(summarizeForm)
+                }).then(function (response) {
+                    return response.json().then(function (payload) {
+                        if (!payload.ok) {
+                            throw new Error(payload.error || "The summary could not be written.");
+                        }
+                        if (payload.remaining > 0) {
+                            if (summarizeStatus) summarizeStatus.textContent = payload.remaining + " recording(s) left.";
+                            step();
+                            return;
+                        }
+                        window.location.reload();
+                    });
+                }).catch(function (error) {
+                    if (summarizeStatus) summarizeStatus.textContent = error.message;
+                    summarizeButton.disabled = false;
+                });
+            }
+            step();
+        });
+    }
+</script>
+{% endblock extra_js %}

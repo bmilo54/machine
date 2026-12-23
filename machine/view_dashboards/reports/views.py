@@ -169,7 +169,7 @@ class RecordingListView(GroupRequiredMixin, DashboardMixin, TemplateView):
 
 class ReportListView(GroupRequiredMixin, DashboardMixin, TemplateView):
     group_required = ['superadmin']
-    template_name = "view_dashboards/_group_dashboard/superadmin/report_list.html"
+    template_name = "view_dashboards/_group_dashboard/shared/report_list.html"
 
     def get_context_data(self, **kwargs):
         context = super(ReportListView, self).get_context_data(**kwargs)

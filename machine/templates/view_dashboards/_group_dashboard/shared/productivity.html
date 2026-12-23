@@ -25,7 +25,7 @@
                     <th class="text-center">Action</th>
                 </tr>
             </thead>
-            <tbody data-live-rows>
+            <tbody data-live>
                 {% for row in rows %}
                 <tr>
                     <td>
@@ -84,22 +84,5 @@
 {% endblock %}
 
 {% block extra_js %}
-{% if is_today %}
-<script>
-(function () {
-    // Reload only the rows, so the page stays where it is.
-    setInterval(function () {
-        if (document.hidden) return;
-        fetch(window.location.href, {credentials: "same-origin"})
-            .then(function (response) { return response.ok ? response.text() : ""; })
-            .then(function (html) {
-                var fresh = new DOMParser().parseFromString(html, "text/html").querySelector("[data-live-rows]");
-                var rows = document.querySelector("[data-live-rows]");
-                if (fresh && rows) rows.replaceWith(fresh);
-            })
-            .catch(function () {});
-    }, 10000);
-})();
-</script>
-{% endif %}
+{% if is_today %}{% include "view_dashboards/_group_dashboard/shared/_live_refresh.html" %}{% endif %}
 {% endblock %}

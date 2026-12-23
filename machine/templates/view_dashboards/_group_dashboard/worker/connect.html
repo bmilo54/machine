@@ -215,10 +215,13 @@
     var frame = document.getElementById("session-iframe");
     var wasHidden = document.hidden;
     var resumeTimer = null;
+    // True only when the computer dropped while the worker was in another window or tab.
+    var resumeOnReturn = false;
 
     function show(state, text) {
         loading.hidden = state !== "loading";
         ended.hidden = state !== "ended";
+        resumeOnReturn = state === "ended" && (document.hidden || !document.hasFocus());
         if (text) endedText.textContent = text;
         if (state === "loading") status.textContent = "Opening…";
         if (state === "connected") status.textContent = computerName;
@@ -310,13 +313,13 @@
         clearTimeout(resumeTimer);
         resumeTimer = setTimeout(function () {
             if (leaving || document.hidden) return;
-            if (!connected || !session) {
+            if (connected && session) {
+                focusSession();
+                scheduleResolution(true);
+            } else if (resumeOnReturn) {
                 retried = false;
                 connect();
-                return;
             }
-            focusSession();
-            scheduleResolution(true);
         }, 80);
     }
 
@@ -414,7 +417,14 @@
             scheduleResolution(false);
         }).observe(stage);
     }
-    stage.addEventListener("mousedown", focusSession);
+    stage.addEventListener("mousedown", function () {
+        if (connected) focusSession();
+    });
+    // A click on the message or its buttons must not reconnect by itself.
+    ended.addEventListener("mousedown", function () {
+        resumeOnReturn = false;
+        clearTimeout(resumeTimer);
+    });
     window.addEventListener("focus", function () {
         if (!connected || !session) {
             resumeAfterSwitch();
@@ -423,8 +433,11 @@
         focusSession();
     });
     window.addEventListener("pageshow", function (event) {
-        if (event.persisted) leaving = false;
-        resumeAfterSwitch();
+        // Only when the browser brings back a kept page. A normal load already connects below.
+        if (!event.persisted) return;
+        leaving = false;
+        if (session) resumeAfterSwitch();
+        else connect();
     });
     document.addEventListener("visibilitychange", function () {
         if (document.hidden) {

@@ -5,7 +5,7 @@
 <div class="page-header">
     <div>
         <h1 class="page-title">{{ desktop.user|default:"Unassigned" }}</h1>
-        <p class="page-subtitle">
+        <p class="page-subtitle" data-live>
             {{ desktop.name|default:"Untitled" }} ·
             {% if total %}Active {{ total.active|dash_duration }}, idle {{ total.idle|dash_duration }}{% else %}Nothing recorded on this day{% endif %}
         </p>
@@ -18,6 +18,7 @@
     </div>
 </div>
 
+<div data-live>
 {% if total %}
 <div class="row g-3 mb-3">
     <div class="col-lg-4">
@@ -66,4 +67,9 @@
 </div>
 {% if timeline|length == timeline_limit %}<p class="small text-muted-green mt-2">Showing the latest {{ timeline_limit }} entries. The totals above count the whole day.</p>{% endif %}
 {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+{% if is_today %}{% include "view_dashboards/_group_dashboard/shared/_live_refresh.html" %}{% endif %}
 {% endblock %}

@@ -148,7 +148,7 @@ class LeadershipRecordingListView(LeadershipRequiredMixin, TemplateView):
 
 class LeadershipReportListView(LeadershipRequiredMixin, TemplateView):
     leadership_permission = ("reports", "view")
-    template_name = "view_dashboards/_group_dashboard/leadership/report_list.html"
+    template_name = "view_dashboards/_group_dashboard/shared/report_list.html"
 
     def get_context_data(self, **kwargs):
         context = super(LeadershipReportListView, self).get_context_data(**kwargs)

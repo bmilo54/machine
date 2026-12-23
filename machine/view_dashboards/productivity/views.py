@@ -121,6 +121,7 @@ class ProductivityDetailView(MonitoringAccessMixin, TemplateView):
         context["main_nav"] = "productivity"
         context["desktop"] = vm
         context["day"] = day
+        context["is_today"] = day == timezone.localdate()
         context["total"] = day_totals([vm], day).get(vm.pk)
         context["titles"] = [dict(row, label=app_label(row["app"])) for row in titles]
         context["timeline"] = timeline
