@@ -1,32 +1,38 @@
 import base64
 import json
+import logging
 import os
 import shutil
 import subprocess
 import tempfile
 import threading
+import uuid
+from contextlib import contextmanager
 from datetime import datetime, time, timedelta
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from django.conf import settings
-from django.core.cache import cache
-from django.db import close_old_connections
+from django.db import DatabaseError, connection, transaction
 from django.utils import timezone
 from django.utils.timezone import localtime
 from PIL import Image
 
 from apps.profiles.models import Profile
-from apps.virtuals.models import ScreenSummary, WorkReport
+from apps.virtuals.models import ReportJob, ScreenSummary, WorkReport
 from view_api.views import AlibabaApiError, describe_recordings, parse_alibaba_time, recording_signed_url
+
+logger = logging.getLogger(__name__)
 
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 FRAME_EVERY_SECONDS = 30
 MAX_FRAMES = 24
 # Several changed screens go to Gemini together, so a recording needs fewer waits.
 FRAME_BATCH = 4
-LOCK_KEY = "screen-summary-lock"
-JOB_SECONDS = 3600
+JOB_BEAT_SECONDS = 30
+JOB_STALE = timedelta(minutes=3)
+# One bad recording is skipped. This many in a row means the AI or the storage is down.
+MAX_FAILURES_IN_A_ROW = 3
 SCREEN_PROMPT = (
     "This is one screenshot from a person's work computer. "
     "Reply with one short line naming the program in front and, if a browser is open, the website. "
@@ -126,12 +132,18 @@ def recording_rows(start, end, end_user_id="", desktop_id=""):
     return rows
 
 
-def pending_count(rows):
-    paths = [row["file_path"] for row in rows]
+def unread_rows(rows):
     done = set(
-        ScreenSummary.objects.filter(status="done", file_path__in=paths).values_list("file_path", flat=True)
+        ScreenSummary.objects.filter(
+            status="done",
+            file_path__in=[row["file_path"] for row in rows],
+        ).values_list("file_path", flat=True)
     )
-    return sum(1 for row in rows if row["file_path"] not in done)
+    return [row for row in rows if row["file_path"] not in done]
+
+
+def pending_count(rows):
+    return len(unread_rows(rows))
 
 
 def work_notes(rows):
@@ -162,126 +174,192 @@ def work_notes(rows):
     return notes
 
 
-def summarize_next(start, end, end_user_id="", desktop_id=""):
-    return analyse_pending(start, end, end_user_id=end_user_id, desktop_id=desktop_id, limit=1)
-
-
-def unread_rows(rows):
-    done = set(
-        ScreenSummary.objects.filter(
-            status="done",
-            file_path__in=[row["file_path"] for row in rows],
-        ).values_list("file_path", flat=True)
-    )
-    return [row for row in rows if row["file_path"] not in done]
-
-
 def job_key(user_id, date_from, date_to, report_user=""):
-    return "report-read-{}-{}-{}-{}".format(user_id, date_from, date_to, report_user or "all")
+    return "{}|{}|{}|{}".format(user_id, date_from, date_to, report_user or "all")
+
+
+def _job_alive(job):
+    return bool(job.running and job.beat and timezone.now() - job.beat < JOB_STALE)
+
+
+def _claim_job(key, remaining):
+    """Take the only job slot. Returns (token, key that is running); the token is empty when it is taken."""
+    with transaction.atomic():
+        job, _created = ReportJob.objects.select_for_update().get_or_create(pk=1)
+        if _job_alive(job):
+            return "", job.key
+        job.key, job.token, job.running = key, uuid.uuid4().hex, True
+        job.remaining, job.error, job.beat = remaining, "", timezone.now()
+        job.save()
+    return job.token, key
+
+
+def _update_job(token, **values):
+    """False when this job no longer owns the slot, so it has to stop."""
+    return bool(ReportJob.objects.filter(token=token, running=True).update(beat=timezone.now(), **values))
+
+
+def _finish_job(token, remaining, error=""):
+    _update_job(token, running=False, remaining=remaining, error=error[:500])
+
+
+@contextmanager
+def _beating(token):
+    """Show that the job is alive, also during one long download."""
+    stop = threading.Event()
+
+    def beat():
+        try:
+            while not stop.wait(JOB_BEAT_SECONDS):
+                try:
+                    _update_job(token)
+                except DatabaseError:
+                    connection.close()
+        finally:
+            connection.close()
+
+    threading.Thread(target=beat, daemon=True).start()
+    try:
+        yield
+    finally:
+        stop.set()
 
 
 def reading_status(key):
-    return cache.get(key) or {}
+    """What the page for this date range should show. Empty when its job is not the current or last one."""
+    job = ReportJob.objects.filter(pk=1, key=key).first()
+    if job is None:
+        return {}
+    alive = _job_alive(job)
+    error = job.error
+    if job.running and not alive:
+        error = "The reading stopped because the server restarted."
+    return {"running": alive, "remaining": job.remaining, "error": error}
 
 
-def start_reading(key, load_rows):
-    """Read the unread recordings in the background. Returns False when this job is already running."""
-    if (cache.get(key) or {}).get("state") == "error":
-        cache.delete(key)
-    if not cache.add(key, {"state": "running", "remaining": None}, JOB_SECONDS):
-        return False
-    thread = threading.Thread(target=_read_in_background, args=(key, load_rows), daemon=True)
-    thread.start()
-    return True
+def begin_report(key, rows):
+    """Start reading the unread recordings in the background and answer at once."""
+    waiting = len(unread_rows(rows))
+    if not waiting:
+        return {"ok": True, "remaining": 0, "running": False}
+    if not gemini_key():
+        return {"ok": False, "error": "The Gemini key is missing from local.py."}
+    token, running_key = _claim_job(key, waiting)
+    if token:
+        # After the commit, so the thread and the other processes can see the job.
+        transaction.on_commit(
+            lambda: threading.Thread(target=_read_in_background, args=(token, rows), daemon=True).start()
+        )
+    mine = running_key == key
+    return {"ok": True, "remaining": waiting, "running": mine, "busy": not mine}
 
 
-def _read_in_background(key, load_rows):
-    close_old_connections()
+def _read_in_background(token, rows):
     try:
-        if not gemini_key():
-            cache.set(key, {"state": "error", "error": "The Gemini key is missing from local.py."}, 600)
-            return
-        if not cache.add(LOCK_KEY, "1", JOB_SECONDS):
-            cache.set(key, {"state": "error", "error": "A report is already being written. Try again in a few minutes."}, 600)
-            return
-        touched = []
-        try:
-            waiting = unread_rows(load_rows())
-            while waiting:
-                cache.set(key, {"state": "running", "remaining": len(waiting)}, JOB_SECONDS)
-                row = waiting[0]
-                error = _summarize_one(row, polish=False)
-                if error:
-                    cache.set(key, {"state": "error", "error": error, "remaining": len(waiting)}, 600)
-                    return
-                touched.append(row)
-                waiting = waiting[1:]
-            seen = set()
-            for row in touched:
-                mark = (row.get("end_user_id") or "", localtime(row["started"]).date() if row.get("started") else None)
-                if mark in seen or mark[1] is None:
-                    continue
-                seen.add(mark)
-                _refresh_report(row, polish=True)
-            cache.delete(key)
-        finally:
-            cache.delete(LOCK_KEY)
-    except AlibabaApiError as exc:
-        cache.set(key, {"state": "error", "error": str(exc)}, 600)
+        with _beating(token):
+            _read_all(token, rows)
     except Exception:
-        cache.set(key, {"state": "error", "error": "The report could not be written. Try again."}, 600)
+        logger.exception("The report reading stopped")
+        try:
+            _finish_job(token, len(unread_rows(rows)), "The report could not be written.")
+        except DatabaseError:
+            logger.exception("The stopped report could not be saved")
     finally:
-        close_old_connections()
+        connection.close()
+
+
+def _read_all(token, rows):
+    """Read person by person and day by day, so each report is ready as soon as its recordings are."""
+    unread = {row["file_path"] for row in unread_rows(rows)}
+    left = len(unread)
+    failed = failures_in_a_row = 0
+    reason = ""
+    groups = {}
+    for row in rows:
+        groups.setdefault(_report_day(row), []).append(row)
+    for group in groups.values():
+        changed = False
+        for row in group:
+            if row["file_path"] not in unread:
+                continue
+            if not _update_job(token, remaining=left):
+                return
+            problem = _read_one(row)
+            if problem:
+                failed += 1
+                failures_in_a_row += 1
+                reason = problem
+                if failures_in_a_row >= MAX_FAILURES_IN_A_ROW:
+                    break
+                left -= 1
+                continue
+            failures_in_a_row = 0
+            left -= 1
+            changed = True
+        if changed or _report_unfinished(group[0]):
+            _refresh_report(group[0])
+        if failures_in_a_row >= MAX_FAILURES_IN_A_ROW:
+            _finish_job(token, pending_count(rows), "Reading stopped. {}".format(reason))
+            return
+    error = "{} could not be read. {}".format(failed, reason) if failed else ""
+    _finish_job(token, failed, error)
+
+
+def _read_one(row):
+    """Returns why the recording could not be read, or an empty string."""
+    try:
+        return _summarize_one(row)
+    except AlibabaApiError as exc:
+        problem = str(exc)
+    except Exception:
+        logger.exception("Recording %s could not be read", row["file_path"])
+        problem = "The recording could not be read."
+    _save(row, "failed", problem, [])
+    return problem
 
 
 def analyse_pending(start, end, end_user_id="", desktop_id="", limit=1):
-    """Analyse unread recordings in a time range. Used by Report and the cron command."""
+    """Analyse a few unread recordings and wait for them. Used by the scheduled command."""
     if not gemini_key():
         return {"ok": False, "error": "The Gemini key is missing from local.py."}
     try:
         limit = max(1, int(limit))
     except (TypeError, ValueError):
         limit = 1
-    if not cache.add(LOCK_KEY, "1", max(300, limit * 300)):
-        return {"ok": False, "error": "A summary is already running."}
     try:
         rows = recording_rows(start, end, end_user_id, desktop_id)
-        done = set(
-            ScreenSummary.objects.filter(
-                status="done",
-                file_path__in=[row["file_path"] for row in rows],
-            ).values_list("file_path", flat=True)
-        )
-        waiting = [row for row in rows if row["file_path"] not in done]
-        if not waiting:
-            return {"ok": True, "remaining": 0, "done": True, "processed": 0}
-        processed = 0
-        last_error = ""
-        for row in waiting[:limit]:
-            error = _summarize_one(row)
-            if error:
-                last_error = error
-                break
-            processed += 1
-        remaining = max(0, len(waiting) - processed)
-        if last_error:
-            return {
-                "ok": False,
-                "error": last_error,
-                "remaining": remaining,
-                "done": remaining == 0,
-                "processed": processed,
-            }
-        return {
-            "ok": True,
-            "remaining": remaining,
-            "done": remaining == 0,
-            "processed": processed,
-        }
     except AlibabaApiError as exc:
         return {"ok": False, "error": str(exc), "processed": 0}
+    if not unread_rows(rows):
+        return {"ok": True, "remaining": 0, "done": True, "processed": 0}
+    token, _running_key = _claim_job("schedule", 0)
+    if not token:
+        return {"ok": False, "error": "A summary is already running."}
+    processed = 0
+    error = ""
+    try:
+        with _beating(token):
+            waiting = unread_rows(rows)
+            # Recordings that failed before go last, so they do not block the new ones.
+            failed = set(
+                ScreenSummary.objects.filter(
+                    status="failed", file_path__in=[row["file_path"] for row in waiting]
+                ).values_list("file_path", flat=True)
+            )
+            waiting.sort(key=lambda row: row["file_path"] in failed)
+            for row in waiting[:limit]:
+                error = _read_one(row)
+                if error:
+                    break
+                _refresh_report(row)
+                processed += 1
     finally:
-        cache.delete(LOCK_KEY)
+        _finish_job(token, 0)
+    remaining = len(waiting) - processed
+    payload = {"ok": not error, "remaining": remaining, "done": remaining == 0, "processed": processed}
+    if error:
+        payload["error"] = error
+    return payload
 
 
 MIN_FREE_DISK_BYTES = 1024 * 1024 * 1024  # 1 GiB headroom for download + frames
@@ -294,7 +372,7 @@ def _disk_free_bytes(path):
         return None
 
 
-def _summarize_one(row, polish=True):
+def _summarize_one(row):
     signed_url = recording_signed_url(row["file_path"])
     if not signed_url:
         _save(row, "failed", "This recording could not be opened.", [])
@@ -318,7 +396,6 @@ def _summarize_one(row, polish=True):
         frames = _frames(video_path, folder)
         if not frames:
             _save(row, "done", "No picture in this recording.", [])
-            _refresh_report(row, polish=polish)
             return ""
         try:
             lines = _read_frames(frames, row.get("started"))
@@ -326,7 +403,6 @@ def _summarize_one(row, polish=True):
             _save(row, "failed", str(exc), [])
             return str(exc)
         _save(row, "done", "", lines)
-        _refresh_report(row, polish=polish)
         return ""
     finally:
         shutil.rmtree(folder, ignore_errors=True)
@@ -402,29 +478,58 @@ def _read_frames(frames, started):
     return lines
 
 
-def _refresh_report(row, polish=True):
+def _report_day(row):
+    """The report this recording belongs to: one person, one day."""
     started = row.get("started")
     end_user_id = row.get("end_user_id") or ""
     if started is None or not end_user_id:
-        return
-    day = localtime(started).date()
-    notes = []
+        return None
+    return end_user_id, localtime(started).date()
+
+
+def _day_notes(end_user_id, day):
+    """Every note for one person and day. None when no recording of that day has been read."""
+    notes = None
     saved = ScreenSummary.objects.filter(status="done", end_user_id=end_user_id)
     for item in saved.order_by("started", "created"):
         when = item.started or item.created
         if localtime(when).date() != day:
             continue
+        notes = [] if notes is None else notes
         computer = item.desktop_name or "the computer"
         for line in item.lines or []:
             start_at = line.get("at") or ""
             until = line.get("until") or start_at
             span = start_at if until == start_at else "{}-{}".format(start_at, until)
             notes.append("{} on {}: {}".format(span, computer, line.get("text") or "Screen is idle"))
+    return notes
+
+
+def _plain_report(notes):
+    return " ".join(notes)[:4000]
+
+
+def _report_unfinished(row):
+    """True when the recordings were read but the reading stopped before the AI wrote the report."""
+    report_day = _report_day(row)
+    if report_day is None:
+        return False
+    notes = _day_notes(*report_day)
+    if notes is None:
+        return False
+    saved = WorkReport.objects.filter(end_user_id=report_day[0], day=report_day[1]).first()
+    return saved is None or bool(notes and saved.report == _plain_report(notes))
+
+
+def _refresh_report(row):
+    report_day = _report_day(row)
+    if report_day is None:
+        return
+    end_user_id, day = report_day
+    notes = _day_notes(end_user_id, day)
     person = row.get("username") or end_user_id
     if not notes:
         report = "Nothing was visible on the screen for this day."
-    elif not polish:
-        report = " ".join(notes)
     else:
         try:
             report = _ask_text(
@@ -434,7 +539,7 @@ def _refresh_report(row, polish=True):
                 500,
             )
         except GeminiError:
-            report = " ".join(notes)
+            report = _plain_report(notes)
     WorkReport.objects.update_or_create(
         end_user_id=end_user_id,
         day=day,

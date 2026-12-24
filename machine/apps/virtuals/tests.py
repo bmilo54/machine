@@ -9,8 +9,17 @@ from django.utils import timezone
 
 from apps.profiles.models import Company, Leadership
 from apps.virtuals.agent import agent_script, agent_token, day_totals, record_samples
-from apps.virtuals.models import AgentDevice, AgentSpan, VirtualMachine
-from apps.virtuals.screen_summary import _read_frames, job_key
+from apps.virtuals.models import AgentDevice, AgentSpan, ReportJob, ScreenSummary, VirtualMachine, WorkReport
+from apps.virtuals.screen_summary import (
+    _claim_job,
+    _read_frames,
+    _read_in_background,
+    _save,
+    analyse_pending,
+    begin_report,
+    job_key,
+    reading_status,
+)
 
 
 def sample(age, app="chrome", title="Gmail", idle=0):
@@ -171,33 +180,104 @@ class ReportReadingTests(TestCase):
         self.assertEqual(lines[1]["at"], "00:30")
         self.assertEqual(lines[1]["until"], "01:00")
 
-    def test_write_report_starts_reading_and_returns(self):
-        admin = User.objects.create_user("report-admin")
-        admin.groups.add(Group.objects.get_or_create(name="superadmin")[0])
-        self.client.force_login(admin)
-        rows = [{"file_path": "a.mp4"}, {"file_path": "b.mp4"}]
-        with patch("view_dashboards.reports.views.recording_rows", return_value=rows), \
-                patch("view_dashboards.reports.views.start_reading", return_value=True) as start:
-            response = self.client.post(reverse("view_dashboards:report_summarize"), {
-                "from": "17/12/2026",
-                "to": "23/12/2026",
-            })
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["remaining"], 2)
-        self.assertTrue(response.json()["started"])
-        start.assert_called_once()
+    def recording(self, name, person="w1", hour=9):
+        started = timezone.make_aware(datetime(2026, 12, 23, hour, 0))
+        return {"file_path": name, "started": started, "finished": started, "end_user_id": person,
+                "username": person, "desktop_name": "PC", "desktop_id": "d"}
 
-    def test_status_uses_the_running_job_count(self):
+    def read(self, rows, bad=(), key="k"):
+        """Run a whole job here instead of in a thread. Returns the recordings it tried."""
+        tried = []
+
+        def summarize(row):
+            tried.append(row["file_path"])
+            if row["file_path"] in bad:
+                _save(row, "failed", "Broken file.", [])
+                return "Broken file."
+            _save(row, "done", "", [{"at": "09:00", "until": "09:10", "text": "Excel"}])
+            return ""
+
+        token, _running = _claim_job(key, len(rows))
+        with patch("apps.virtuals.screen_summary._summarize_one", side_effect=summarize), \
+                patch("apps.virtuals.screen_summary._ask_text", return_value="Written by AI.") as ask, \
+                patch("apps.virtuals.screen_summary.connection"):
+            _read_in_background(token, rows)
+        self.asked = ask.call_count
+        return tried
+
+    def test_one_bad_recording_does_not_stop_the_others(self):
+        rows = [self.recording("a.mp4"), self.recording("b.mp4"), self.recording("c.mp4")]
+        self.assertEqual(self.read(rows, bad=["a.mp4"]), ["a.mp4", "b.mp4", "c.mp4"])
+        status = reading_status("k")
+        self.assertFalse(status["running"])
+        self.assertEqual(status["remaining"], 1)
+        self.assertIn("1 could not be read. Broken file.", status["error"])
+        self.assertEqual(WorkReport.objects.get().report, "Written by AI.")
+        self.assertEqual(self.asked, 1)
+
+    def test_three_failures_in_a_row_stop_the_job(self):
+        rows = [self.recording("{}.mp4".format(n)) for n in range(6)]
+        self.assertEqual(len(self.read(rows, bad=[row["file_path"] for row in rows])), 3)
+        self.assertEqual(reading_status("k")["remaining"], 6)
+        self.assertFalse(WorkReport.objects.exists())
+
+    def test_report_left_unwritten_by_a_restart_is_written_next_time(self):
+        old = self.recording("a.mp4", person="w1")
+        _save(old, "done", "", [{"at": "09:00", "until": "09:10", "text": "Excel"}])
+        WorkReport.objects.create(end_user_id="w1", day=old["started"].date(), report="09:00-09:10 on PC: Excel")
+        self.assertEqual(self.read([old, self.recording("b.mp4", person="w2")]), ["b.mp4"])
+        self.assertEqual(set(WorkReport.objects.values_list("report", flat=True)), {"Written by AI."})
+
+    @override_settings(GEMINI_API_KEY="x")
+    def test_only_one_job_runs_at_a_time(self):
+        rows = [self.recording("a.mp4")]
+        with patch("apps.virtuals.screen_summary.threading.Thread") as thread:
+            with self.captureOnCommitCallbacks(execute=True):
+                first = begin_report("mine", rows)
+            with self.captureOnCommitCallbacks(execute=True):
+                again = begin_report("mine", rows)
+                other = begin_report("other", rows)
+        self.assertEqual(thread.call_count, 1)
+        self.assertTrue(first["running"] and again["running"])
+        self.assertTrue(other["busy"])
+        self.assertFalse(other["running"])
+        with patch("apps.virtuals.screen_summary.recording_rows", return_value=rows):
+            self.assertFalse(analyse_pending(None, None)["ok"])
+
+    @override_settings(GEMINI_API_KEY="x")
+    def test_job_killed_by_a_restart_can_be_started_again(self):
+        _claim_job("mine", 5)
+        ReportJob.objects.update(beat=timezone.now() - timedelta(minutes=5))
+        self.assertFalse(reading_status("mine")["running"])
+        self.assertIn("restarted", reading_status("mine")["error"])
+        self.assertTrue(_claim_job("mine", 5)[0])
+
+    @override_settings(GEMINI_API_KEY="x")
+    def test_scheduled_command_tries_new_recordings_before_failed_ones(self):
+        rows = [self.recording("bad.mp4"), self.recording("new.mp4")]
+        _save(rows[0], "failed", "Broken file.", [])
+        with patch("apps.virtuals.screen_summary.recording_rows", return_value=rows), \
+                patch("apps.virtuals.screen_summary._refresh_report"), \
+                patch("apps.virtuals.screen_summary._summarize_one", return_value="") as one:
+            payload = analyse_pending(None, None, limit=1)
+        self.assertEqual(one.call_args.args[0]["file_path"], "new.mp4")
+        self.assertEqual((payload["ok"], payload["processed"], payload["remaining"]), (True, 1, 1))
+        self.assertFalse(ReportJob.objects.get().running)
+
+    @override_settings(GEMINI_API_KEY="x")
+    def test_page_shows_the_running_job_and_the_last_problem(self):
         admin = User.objects.create_user("report-admin")
         admin.groups.add(Group.objects.get_or_create(name="superadmin")[0])
         self.client.force_login(admin)
-        from django.core.cache import cache
-        cache.set(job_key(admin.pk, "17/12/2026", "23/12/2026"), {"state": "running", "remaining": 4}, 60)
-        with patch("view_dashboards.reports.views.recording_rows") as rows:
-            response = self.client.get(reverse("view_dashboards:report_status"), {
-                "from": "17/12/2026",
-                "to": "23/12/2026",
-            })
-        rows.assert_not_called()
-        self.assertEqual(response.json()["remaining"], 4)
-        self.assertTrue(response.json()["running"])
+        dates = {"from": "17/12/2026", "to": "23/12/2026"}
+        rows = [self.recording("a.mp4"), self.recording("b.mp4")]
+        page_url = reverse("view_dashboards:report_list")
+        with patch("view_dashboards.reports.views.recording_rows", return_value=rows):
+            self.assertNotContains(self.client.get(page_url, dates), "data-running ")
+            started = self.client.post(reverse("view_dashboards:report_summarize"), dates).json()
+            self.assertEqual((started["remaining"], started["running"]), (2, True))
+            status = self.client.get(reverse("view_dashboards:report_status"), dates).json()
+            self.assertEqual((status["remaining"], status["running"]), (2, True))
+            self.assertContains(self.client.get(page_url, dates), "data-running ")
+            ReportJob.objects.update(running=False, error="1 could not be read. Broken file.")
+            self.assertContains(self.client.get(page_url, dates), "Last time: 1 could not be read. Broken file.")

@@ -17,13 +17,13 @@ from apps.profiles.models import Profile
 from apps.profiles.org import cloud_id_from_user_param
 from apps.virtuals.models import ActivityLog, VirtualMachine
 from apps.virtuals.screen_summary import (
+    begin_report,
     display_date,
-    parse_date_range,
     job_key,
+    parse_date_range,
     pending_count,
     reading_status,
     recording_rows,
-    start_reading,
     work_notes,
 )
 from core.mixins import DashboardMixin, GroupRequiredMixin
@@ -211,6 +211,9 @@ class ReportListView(GroupRequiredMixin, DashboardMixin, TemplateView):
             else:
                 context["work_notes"] = work_notes(report_rows)
                 context["summaries_waiting"] = pending_count(report_rows)
+            context["reading"] = reading_status(
+                job_key(self.request.user.pk, selected_range[2], selected_range[3], report_user)
+            )
         return context
 
 
@@ -227,13 +230,9 @@ class ReportSummarizeView(GroupRequiredMixin, DashboardMixin, View):
             rows = recording_rows(selected_range[0], selected_range[1], report_user)
         except AlibabaApiError as exc:
             return JsonResponse({"ok": False, "error": str(exc)}, status=502)
-        remaining = pending_count(rows)
-        if remaining == 0:
-            return JsonResponse({"ok": True, "remaining": 0, "done": True})
         key = job_key(request.user.pk, selected_range[2], selected_range[3], report_user)
-        start, end = selected_range[0], selected_range[1]
-        start_reading(key, lambda: recording_rows(start, end, report_user))
-        return JsonResponse({"ok": True, "remaining": remaining, "started": True})
+        payload = begin_report(key, rows)
+        return JsonResponse(payload, status=200 if payload["ok"] else 502)
 
 
 class ReportStatusView(GroupRequiredMixin, DashboardMixin, View):
@@ -245,22 +244,8 @@ class ReportStatusView(GroupRequiredMixin, DashboardMixin, View):
             return JsonResponse({"ok": False, "error": range_error or "Choose a start date and an end date first."}, status=400)
         profiles = list(Profile.objects.exclude(eds_end_user_id__isnull=True).exclude(eds_end_user_id="").select_related("user"))
         _report_user_pk, report_user = cloud_id_from_user_param(request.GET.get("report_user"), profiles)
-        status = reading_status(job_key(request.user.pk, selected_range[2], selected_range[3], report_user))
-        if status.get("state") == "error":
-            return JsonResponse({"ok": False, "error": status.get("error") or "The report could not be written."})
-        if status.get("state") == "running" and status.get("remaining") is not None:
-            remaining = status["remaining"]
-        else:
-            try:
-                remaining = pending_count(recording_rows(selected_range[0], selected_range[1], report_user))
-            except AlibabaApiError as exc:
-                return JsonResponse({"ok": False, "error": str(exc)}, status=502)
-        return JsonResponse({
-            "ok": True,
-            "remaining": remaining,
-            "running": status.get("state") == "running",
-            "done": remaining == 0,
-        })
+        job = reading_status(job_key(request.user.pk, selected_range[2], selected_range[3], report_user))
+        return JsonResponse({"ok": True, "running": job.get("running", False), "remaining": job.get("remaining", 0)})
 
 
 def format_work_report_download(notes, range_start, range_end, report_user=""):

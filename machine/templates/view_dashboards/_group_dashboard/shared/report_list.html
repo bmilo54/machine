@@ -143,12 +143,12 @@
 <div class="alert alert-warning">Could not load this date range: {{ report_error }}</div>
 {% endif %}
 
-{% if range_ready and summaries_waiting %}
+{% if summaries_waiting or reading.running %}
 <div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2">
-    <span data-summarize-status>Not read yet: {{ summaries_waiting }} recording{{ summaries_waiting|pluralize }} in this date range.</span>
-    <button class="btn btn-success btn-sm" type="button" data-summarize>Write the work report</button>
+    <span data-summarize-status>{% if reading.running %}Reading recordings…{% else %}Not read yet: {{ summaries_waiting }} recording{{ summaries_waiting|pluralize }} in this date range.{% if reading.error %} Last time: {{ reading.error }}{% endif %}{% endif %}</span>
+    <button class="btn btn-success btn-sm" type="button" data-summarize {% if reading.running %}disabled{% endif %}>Write the work report</button>
 </div>
-<form method="post" action="{{ summarize_url }}" data-summarize-form data-status-url="{{ status_url }}" hidden>
+<form method="post" action="{{ summarize_url }}" data-summarize-form data-status-url="{{ status_url }}" {% if reading.running %}data-running{% endif %} hidden>
     {% csrf_token %}
     <input type="hidden" name="from" value="{{ date_from }}">
     <input type="hidden" name="to" value="{{ date_to }}">
@@ -219,71 +219,68 @@
         var query = "from=" + encodeURIComponent(summarizeForm.querySelector("[name=from]").value)
             + "&to=" + encodeURIComponent(summarizeForm.querySelector("[name=to]").value)
             + "&report_user=" + encodeURIComponent(summarizeForm.querySelector("[name=report_user]").value);
-        function showLeft(remaining) {
-            if (summarizeStatus) {
-                summarizeStatus.textContent = "Reading recordings. " + remaining + " left. You can leave this page.";
-            }
+        var token = summarizeForm.querySelector("[name=csrfmiddlewaretoken]").value;
+        var missed = 0;
+        function say(text) {
+            summarizeStatus.textContent = text;
         }
+        function showLeft(remaining) {
+            say(remaining > 0
+                ? "Reading recordings. " + remaining + " left. You can leave this page."
+                : "Writing the last report…");
+        }
+        // Ask how far the server is until it has finished, then show the new reports.
         function watch() {
             fetch(statusUrl + "?" + query, {credentials: "same-origin", headers: {"Accept": "application/json"}})
                 .then(function (response) { return response.json(); })
                 .then(function (payload) {
-                    if (!payload.ok) {
-                        throw new Error(payload.error || "The summary could not be written.");
-                    }
-                    if (payload.remaining > 0 && payload.running) {
-                        showLeft(payload.remaining);
-                        setTimeout(watch, 4000);
+                    if (!payload.ok) throw new Error(payload.error);
+                    missed = 0;
+                    if (!payload.running) {
+                        window.location.reload();
                         return;
                     }
-                    if (payload.remaining > 0) {
-                        if (summarizeStatus) summarizeStatus.textContent = payload.remaining + " recording(s) still not read.";
-                        summarizeButton.disabled = false;
-                        return;
-                    }
-                    window.location.reload();
+                    showLeft(payload.remaining);
+                    setTimeout(watch, 4000);
                 })
-                .catch(function (error) {
-                    if (summarizeStatus) summarizeStatus.textContent = error.message;
-                    summarizeButton.disabled = false;
+                .catch(function () {
+                    missed += 1;
+                    if (missed < 10) setTimeout(watch, 8000);
+                    else say("The progress could not be checked. Refresh this page later.");
                 });
         }
-        summarizeButton.addEventListener("click", function () {
+        function start() {
             summarizeButton.disabled = true;
-            var token = summarizeForm.querySelector("[name=csrfmiddlewaretoken]").value;
-            if (summarizeStatus) summarizeStatus.textContent = "Starting…";
             fetch(summarizeForm.action, {
                 method: "POST",
                 credentials: "same-origin",
                 headers: {"X-CSRFToken": token, "Accept": "application/json"},
                 body: new FormData(summarizeForm)
             }).then(function (response) {
-                return response.json().then(function (payload) {
-                    if (!payload.ok) {
-                        throw new Error(payload.error || "The summary could not be written.");
-                    }
-                    if (!payload.remaining) {
-                        window.location.reload();
-                        return;
-                    }
-                    showLeft(payload.remaining);
-                    watch();
-                });
+                return response.json();
+            }).then(function (payload) {
+                if (!payload.ok) throw new Error(payload.error || "The report could not be written.");
+                if (payload.busy) {
+                    say("Another report is being written. This one starts after it. Keep this page open.");
+                    setTimeout(start, 10000);
+                    return;
+                }
+                if (!payload.running) {
+                    window.location.reload();
+                    return;
+                }
+                showLeft(payload.remaining);
+                setTimeout(watch, 4000);
             }).catch(function (error) {
-                if (summarizeStatus) summarizeStatus.textContent = error.message;
+                say(error.message);
                 summarizeButton.disabled = false;
             });
+        }
+        summarizeButton.addEventListener("click", function () {
+            say("Starting…");
+            start();
         });
-        fetch(statusUrl + "?" + query, {credentials: "same-origin", headers: {"Accept": "application/json"}})
-            .then(function (response) { return response.json(); })
-            .then(function (payload) {
-                if (payload.ok && payload.running && payload.remaining > 0) {
-                    summarizeButton.disabled = true;
-                    showLeft(payload.remaining);
-                    watch();
-                }
-            })
-            .catch(function () {});
+        if (summarizeForm.hasAttribute("data-running")) watch();
     }
 </script>
 {% endblock extra_js %}

@@ -184,6 +184,25 @@ class WorkReport(TimeStampedModel):
         return "{} {}".format(self.end_user_id, self.day)
 
 
+class ReportJob(models.Model):
+    """The report reading that is running, or the last one. There is only ever one row (pk 1).
+
+    It is in the database because the web server has several processes, and each
+    has its own memory. All of them, and the scheduled command, have to see it.
+    """
+
+    key = models.CharField(max_length=300, blank=True)
+    token = models.CharField(max_length=32, blank=True)
+    running = models.BooleanField(default=False)
+    remaining = models.PositiveIntegerField(default=0)
+    error = models.CharField(max_length=500, blank=True)
+    # Updated while it works. When this gets old, the server was restarted in the middle.
+    beat = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return self.key or "No report yet"
+
+
 class AgentDevice(TimeStampedModel):
     """The monitoring program inside one computer, and what it last reported."""
 
