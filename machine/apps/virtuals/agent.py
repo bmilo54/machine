@@ -117,14 +117,14 @@ def record_samples(device, raw, now=None):
         )
         if same:
             span.ended = at
+            if not sample["is_idle"]:
+                span.save()
+                from apps.virtuals.alerts import raise_if_blocked
+                raise_if_blocked(vm, sample["app"], sample["title"], at)
             continue
         previous_end = span.ended if joined else at
-        previous = span
         if span is not None:
             span.save()
-        if not sample["is_idle"]:
-            from apps.virtuals.alerts import raise_if_blocked
-            raise_if_blocked(vm, sample["app"], sample["title"], at, previous if joined else None)
         span = AgentSpan(
             virtual_machine=vm,
             user_id=vm.user_id,
@@ -134,6 +134,10 @@ def record_samples(device, raw, now=None):
             started=previous_end,
             ended=at,
         )
+        if not sample["is_idle"]:
+            span.save()
+            from apps.virtuals.alerts import raise_if_blocked
+            raise_if_blocked(vm, sample["app"], sample["title"], at)
     if span is not None and samples:
         span.save()
         latest = samples[-1]

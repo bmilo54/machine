@@ -353,6 +353,16 @@ class AppAlertTests(TestCase):
         self.assertContains(page, "Telegram")
         self.assertContains(page, "WeChat")
 
+    def test_rule_added_while_the_app_is_already_open_alerts_once(self):
+        self.open_app("telegram", "Telegram", 10)
+        AgentDevice.objects.filter(pk=self.device.pk).update(last_seen=timezone.now())
+        self.assertFalse(AppAlert.objects.exists())
+        self.login("alert-admin", "superadmin")
+        self.client.post(reverse("view_dashboards:app_rule_add"), {"app": "Telegram"})
+        self.assertEqual(AppAlert.objects.count(), 1)
+        self.open_app("telegram", "Telegram", 5, start=self.noon + timedelta(seconds=20))
+        self.assertEqual(AppAlert.objects.count(), 1)
+
     def test_opening_alerts_clears_the_unread_count(self):
         self.login("alert-admin", "superadmin")
         AppAlert.objects.create(

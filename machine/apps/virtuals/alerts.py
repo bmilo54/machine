@@ -61,15 +61,37 @@ def rules_for(vm):
     return AppRule.objects.filter(query)
 
 
-def raise_if_blocked(vm, app, title, at, previous):
-    """Create one alert when the app in front becomes a blocked app. Staying on it does not alert again."""
+def _rule_for(vm, key):
+    return next((item for item in rules_for(vm) if item.app == key or process_key(item.app) == key), None)
+
+
+def _open_since(vm, key):
+    """When the app now in front was opened. Title changes do not count as opening it again."""
+    from apps.virtuals.agent import MAX_GAP
+    from apps.virtuals.models import AgentSpan
+
+    start = None
+    previous_start = None
+    for span in AgentSpan.objects.filter(virtual_machine=vm).order_by("-ended", "-pk"):
+        if span.is_idle or process_key(span.app) != key or span.user_id != vm.user_id:
+            break
+        if previous_start is not None and previous_start - span.ended > MAX_GAP:
+            break
+        start = span.started
+        previous_start = span.started
+    return start
+
+
+def raise_if_blocked(vm, app, title, at, previous=None):
+    """Create one alert when a listed app is in front. Staying on it does not alert again."""
     key = process_key(app)
     if not key:
         return
-    if previous is not None and not previous.is_idle and process_key(previous.app) == key and previous.user_id == vm.user_id:
-        return
-    rule = next((item for item in rules_for(vm) if item.app == key or process_key(item.app) == key), None)
+    rule = _rule_for(vm, key)
     if rule is None:
+        return
+    opened = _open_since(vm, key) or at
+    if AppAlert.objects.filter(virtual_machine=vm, app=key, started__gte=opened).exists():
         return
     AppAlert.objects.create(
         virtual_machine=vm,
@@ -79,6 +101,20 @@ def raise_if_blocked(vm, app, title, at, previous):
         title=(title or "")[:300],
         started=at,
     )
+
+
+def alert_open_apps(rule):
+    """Alert for computers that already have this app in front when the rule is added."""
+    from apps.virtuals.agent import is_online
+    from apps.virtuals.models import AgentDevice
+
+    devices = AgentDevice.objects.select_related("virtual_machine")
+    if rule.leadership_id:
+        devices = devices.filter(virtual_machine__leadership_id=rule.leadership_id)
+    for device in devices:
+        if device.is_idle or not is_online(device):
+            continue
+        raise_if_blocked(device.virtual_machine, device.app, device.title, device.last_seen)
 
 
 def visible_alerts(user):

@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.views.generic import View
 from django.views.generic.base import TemplateView
 
-from apps.virtuals.alerts import rule_key, rule_label, visible_alerts, visible_rules
+from apps.virtuals.alerts import alert_open_apps, rule_key, rule_label, visible_alerts, visible_rules
 from apps.virtuals.models import AppAlert, AppRule
 from core.mixins import MonitoringAccessMixin
 
@@ -43,7 +43,8 @@ class AppRuleAddView(MonitoringAccessMixin, View):
             return back
         typed = " ".join((request.POST.get("app") or "").split())[:100]
         label = rule_label(key) if rule_label(key) != key else typed
-        AppRule.objects.create(leadership=owner, app=key, label=label)
+        rule = AppRule.objects.create(leadership=owner, app=key, label=label)
+        alert_open_apps(rule)
         messages.success(request, "{} will raise an alert when it is opened.".format(label))
         return back
 
