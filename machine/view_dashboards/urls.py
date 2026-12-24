@@ -13,6 +13,7 @@ urlpatterns = [
     path(r"", DashboardPageView.as_view(), name="dashboard"),
     path(r"", include("view_dashboards.desktops.urls")),
     path(r"", include("view_dashboards.leadership.urls")),
+    path(r"", include("view_dashboards.alerts.urls")),
     path(r"", include("view_dashboards.productivity.urls")),
     path(r"", include("view_dashboards.reports.urls")),
     path(r"", include("view_dashboards.users.urls")),

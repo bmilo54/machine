@@ -242,6 +242,61 @@ class AgentSpan(models.Model):
         return "{} {}".format(self.app or "No window", self.started)
 
 
+class AppRule(TimeStampedModel):
+    """An app that raises an alert when a worker opens it.
+
+    leadership empty means the rule is for every computer. Otherwise it is only
+    for that leadership account's computers.
+    """
+
+    leadership = models.ForeignKey(
+        "profiles.Leadership",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="app_rules",
+    )
+    app = models.CharField(max_length=100)
+    label = models.CharField(max_length=100)
+
+    class Meta:
+        ordering = ["label", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["app"],
+                condition=models.Q(leadership__isnull=True),
+                name="unique_global_app_rule",
+            ),
+            models.UniqueConstraint(
+                fields=["leadership", "app"],
+                condition=models.Q(leadership__isnull=False),
+                name="unique_leadership_app_rule",
+            ),
+        ]
+
+    def __str__(self):
+        return self.label
+
+
+class AppAlert(models.Model):
+    """One time a worker opened an app that is on the alert list."""
+
+    virtual_machine = models.ForeignKey(VirtualMachine, on_delete=models.CASCADE, related_name="app_alerts")
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="app_alerts")
+    app = models.CharField(max_length=100)
+    label = models.CharField(max_length=100)
+    title = models.CharField(max_length=300, blank=True)
+    started = models.DateTimeField()
+    seen = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-started", "-id"]
+        indexes = [models.Index(fields=["seen", "started"], name="app_alert_seen_started")]
+
+    def __str__(self):
+        return "{} {}".format(self.label, self.started)
+
+
 class ActivityLog(TimeStampedModel):
     """
     操作审计日志表

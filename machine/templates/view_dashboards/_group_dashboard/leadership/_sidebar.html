@@ -52,6 +52,13 @@
                 <span>Productivity</span>
             </a>
         </li>
+        <li class="sidebar-menu-item">
+            <a href="{% url 'view_dashboards:alert_list' %}" class="sidebar-menu-link {% if main_nav == 'alerts' %}active{% endif %}" title="Alerts">
+                <i class="bi bi-bell"></i>
+                <span>Alerts</span>
+                {% if alert_unread %}<span class="sidebar-menu-badge">{{ alert_unread }}</span>{% endif %}
+            </a>
+        </li>
         {% endif %}
         {% if can_recordings_view %}
         <li class="sidebar-menu-item">

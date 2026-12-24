@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from apps.profiles.models import Company, Leadership
 from apps.virtuals.agent import agent_script, agent_token, day_totals, record_samples
-from apps.virtuals.models import AgentDevice, AgentSpan, ReportJob, ScreenSummary, VirtualMachine, WorkReport
+from apps.virtuals.models import AgentDevice, AgentSpan, AppAlert, AppRule, ReportJob, ScreenSummary, VirtualMachine, WorkReport
 from apps.virtuals.screen_summary import (
     _claim_job,
     _read_frames,
@@ -281,3 +281,87 @@ class ReportReadingTests(TestCase):
             self.assertContains(self.client.get(page_url, dates), "data-running ")
             ReportJob.objects.update(running=False, error="1 could not be read. Broken file.")
             self.assertContains(self.client.get(page_url, dates), "Last time: 1 could not be read. Broken file.")
+
+
+@override_settings(ALLOWED_HOSTS=["testserver"])
+class AppAlertTests(TestCase):
+    def setUp(self):
+        self.worker = User.objects.create_user("alert-worker")
+        self.vm = VirtualMachine.objects.create(name="VM A", vm_id="ecd-alert", user=self.worker, status="Running")
+        self.device = AgentDevice.objects.create(virtual_machine=self.vm)
+        self.noon = timezone.make_aware(datetime(2026, 12, 24, 12, 0))
+
+    def login(self, name, group):
+        user = User.objects.create_user(name)
+        user.groups.add(Group.objects.get_or_create(name=group)[0])
+        self.client.force_login(user)
+        return user
+
+    def open_app(self, app, title, age_from, idle=0, start=None):
+        start = start or self.noon
+        record_samples(
+            self.device,
+            [{"age": age, "app": app, "title": title, "idle": idle} for age in range(age_from, -1, -5)],
+            start,
+        )
+
+    def test_opening_a_listed_app_alerts_once_until_they_leave_it(self):
+        AppRule.objects.create(app="telegram", label="Telegram")
+        self.open_app("telegram", "Telegram", 10)
+        self.open_app("telegram", "Saved Messages", 10, start=self.noon + timedelta(seconds=15))
+        self.assertEqual(AppAlert.objects.count(), 1)
+        self.open_app("chrome", "Gmail", 10, start=self.noon + timedelta(seconds=30))
+        self.open_app("telegram", "Telegram", 10, start=self.noon + timedelta(seconds=45))
+        self.assertEqual(list(AppAlert.objects.values_list("label", flat=True)), ["Telegram", "Telegram"])
+
+    def test_idle_and_unlisted_apps_do_not_alert(self):
+        AppRule.objects.create(app="telegram", label="Telegram")
+        self.open_app("telegram", "Telegram", 5, idle=200)
+        self.open_app("chrome", "Gmail", 5, start=self.noon + timedelta(seconds=20))
+        self.assertFalse(AppAlert.objects.exists())
+
+    def test_leadership_rule_stays_on_its_own_computers(self):
+        lead = self.login("alert-lead", "leadership")
+        company = Company.objects.create(name="Alert test", slug="alert-test")
+        leadership = Leadership.objects.create(company=company, user=lead)
+        self.vm.leadership = leadership
+        self.vm.save()
+        other = VirtualMachine.objects.create(name="VM B", vm_id="ecd-alert-b", status="Running")
+        AppRule.objects.create(leadership=leadership, app="telegram", label="Telegram")
+        self.open_app("telegram", "Telegram", 5)
+        other_device = AgentDevice.objects.create(virtual_machine=other)
+        record_samples(other_device, [{"age": 0, "app": "telegram", "title": "Telegram", "idle": 0}], self.noon)
+        self.assertEqual(AppAlert.objects.count(), 1)
+        page = self.client.get(reverse("view_dashboards:alert_list"))
+        self.assertContains(page, "VM A")
+        self.assertNotContains(page, "VM B")
+
+    def test_leadership_cannot_remove_a_superadmin_rule(self):
+        self.login("alert-admin", "superadmin")
+        self.client.post(reverse("view_dashboards:app_rule_add"), {"app": "Telegram"})
+        rule = AppRule.objects.get()
+        self.assertEqual(rule.app, "telegram")
+        lead = self.login("alert-lead", "leadership")
+        company = Company.objects.create(name="Alert test", slug="alert-test")
+        Leadership.objects.create(company=company, user=lead)
+        self.client.post(reverse("view_dashboards:app_rule_add"), {"app": "WeChat"})
+        self.assertEqual(AppRule.objects.filter(leadership__isnull=False).count(), 1)
+        self.assertEqual(
+            self.client.post(reverse("view_dashboards:app_rule_delete", args=[rule.pk])).status_code, 404
+        )
+        page = self.client.get(reverse("view_dashboards:alert_list"))
+        self.assertContains(page, "Telegram")
+        self.assertContains(page, "WeChat")
+
+    def test_opening_alerts_clears_the_unread_count(self):
+        self.login("alert-admin", "superadmin")
+        AppAlert.objects.create(
+            virtual_machine=self.vm, user=self.worker, app="telegram", label="Telegram",
+            title="Telegram", started=self.noon,
+        )
+        page = self.client.get(reverse("view_dashboards:productivity"))
+        self.assertContains(page, "sidebar-menu-badge")
+        self.client.get(reverse("view_dashboards:alert_list"))
+        self.assertFalse(AppAlert.objects.filter(seen=False).exists())
+        page = self.client.get(reverse("view_dashboards:productivity"))
+        self.assertNotContains(page, "sidebar-menu-badge")

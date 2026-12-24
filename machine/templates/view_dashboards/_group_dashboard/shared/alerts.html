@@ -1,0 +1,75 @@
+{% extends "view_dashboards/base.html" %}
+{% load dashboard_time %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Alerts</h1>
+        <p class="page-subtitle">Shown when a worker opens an app on the list. Keeping that app open counts as one alert. Opening this page marks the alerts as read.</p>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-header">
+        <h2 class="card-title">Apps that raise an alert</h2>
+    </div>
+    <form method="post" action="{% url 'view_dashboards:app_rule_add' %}" class="d-flex flex-wrap align-items-end gap-2 mb-3">
+        {% csrf_token %}
+        <label class="d-flex flex-column gap-1 small">
+            App
+            <input class="form-control" type="text" name="app" maxlength="100" placeholder="Telegram" required>
+        </label>
+        <button class="btn btn-success" type="submit">Add</button>
+    </form>
+    {% if is_leadership and not is_superadmin %}
+    <p class="small text-muted-green">Apps set by the superadmin apply to your computers too. You can add your own, and remove only the ones you added.</p>
+    {% else %}
+    <p class="small text-muted-green">These apps apply to every computer. Leadership can add more for its own workers.</p>
+    {% endif %}
+    <div class="d-flex flex-wrap gap-2">
+        {% for rule in rules %}
+        <span class="badge-table {% if rule.leadership_id %}pending{% else %}success{% endif %} d-inline-flex align-items-center gap-2">
+            {{ rule.label }}
+            {% if is_superadmin or rule.leadership_id %}
+            <form method="post" action="{% url 'view_dashboards:app_rule_delete' rule.pk %}" class="m-0">
+                {% csrf_token %}
+                <button class="btn btn-link btn-sm p-0" type="submit" aria-label="Remove {{ rule.label }}">Remove</button>
+            </form>
+            {% endif %}
+        </span>
+        {% empty %}
+        <p class="mb-0 text-muted-green">No app is on the list yet.</p>
+        {% endfor %}
+    </div>
+</div>
+
+<div class="table-card-custom">
+    <div class="table-responsive">
+        <table class="table-custom">
+            <thead>
+                <tr>
+                    <th>Time</th>
+                    <th>Worker</th>
+                    <th>App</th>
+                    <th>Window</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for alert in alerts %}
+                <tr>
+                    <td class="text-nowrap">{{ alert.started|dash_datetime }}</td>
+                    <td>
+                        <div class="table-user-name">{{ alert.user|default:"Unassigned" }}</div>
+                        <div class="table-user-sub">{{ alert.virtual_machine.name|default:"Untitled" }}</div>
+                    </td>
+                    <td>{{ alert.label }}</td>
+                    <td style="max-width: 26rem;"><div class="text-truncate" title="{{ alert.title }}">{{ alert.title|default:"-" }}</div></td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="4" class="text-center py-4">No alerts yet.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
