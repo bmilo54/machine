@@ -223,7 +223,7 @@ def account_billing_report():
         level = "ok"
         overdue_label = "No"
         message = (
-            "Overdue: no. {} is still unsettled this month. "
+            "Overdue: no. {} has not been charged yet this month. "
             "Alibaba auto-charges the default card when the settlement amount is reached, "
             "or at month end. Cash $0.00 is normal if you pay by card."
         ).format(_money_label(pending, currency))

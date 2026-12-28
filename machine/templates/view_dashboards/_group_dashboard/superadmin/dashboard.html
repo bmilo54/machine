@@ -314,7 +314,7 @@
             <p class="cost-hero">{{ billing.overdue_label }}</p>
             <p class="text-muted-green small mb-0">
                 Live bill status from Alibaba{% if billing.cycle %} for {{ billing.cycle }}{% endif %}{% if billing.currency %} ({{ billing.currency }}){% endif %}.
-                Unsettled this month is not overdue. Overdue means an unpaid bill after settlement failed, or a computer already Expired.
+                Already charged this month is what Alibaba has collected so far. Not charged yet is this month’s usage still waiting for the card charge. Overdue means an unpaid bill after settlement failed, or a computer already Expired.
             </p>
         </div>
     </div>
@@ -324,11 +324,11 @@
             <span class="value">{{ billing.overdue_label }}</span>
         </div>
         <div class="billing-metric">
-            <span class="label">Unsettled this month</span>
+            <span class="label">Not charged yet this month</span>
             <span class="value">{{ billing.pending_label|default:"—" }}</span>
         </div>
         <div class="billing-metric">
-            <span class="label">Paid this month</span>
+            <span class="label">Already charged this month</span>
             <span class="value">{{ billing.paid_label|default:"—" }}</span>
         </div>
         <div class="billing-metric">
@@ -346,8 +346,8 @@
                 <tr>
                     <th>Bill</th>
                     <th>This month total</th>
-                    <th>Paid</th>
-                    <th>Unsettled</th>
+                    <th>Already charged</th>
+                    <th>Not charged yet</th>
                 </tr>
             </thead>
             <tbody>
