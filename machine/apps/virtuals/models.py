@@ -297,6 +297,16 @@ class AppAlert(models.Model):
         return "{} {}".format(self.label, self.started)
 
 
+class BillingNotice(models.Model):
+    """What the Telegram bot last told the group about billing."""
+
+    overdue = models.BooleanField(default=False)
+    summary_on = models.DateField(null=True, blank=True)
+
+    def __str__(self):
+        return "Billing notice"
+
+
 class ActivityLog(TimeStampedModel):
     """
     操作审计日志表

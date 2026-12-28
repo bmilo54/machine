@@ -26,7 +26,7 @@
     {% else %}
     <p class="small text-muted-green">These apps apply to every computer. Leadership can add more for its own workers.</p>
     {% endif %}
-    <div class="d-flex flex-wrap gap-2">
+    <div class="d-flex flex-wrap gap-2" data-live>
         {% for rule in rules %}
         <span class="badge-table {% if rule.leadership_id %}pending{% else %}success{% endif %} d-inline-flex align-items-center gap-2">
             {{ rule.label }}
@@ -54,7 +54,7 @@
                     <th>Window</th>
                 </tr>
             </thead>
-            <tbody>
+            <tbody data-live>
                 {% for alert in alerts %}
                 <tr>
                     <td class="text-nowrap">{{ alert.started|dash_datetime }}</td>
@@ -72,4 +72,8 @@
         </table>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+{% include "view_dashboards/_group_dashboard/shared/_live_refresh.html" %}
 {% endblock %}

@@ -6,7 +6,7 @@ from django.contrib import messages
 from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Sum
-from django.http import HttpResponseRedirect
+from django.http import HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils import timezone
@@ -21,9 +21,12 @@ from apps.virtuals.agent import (
     app_label,
     day_spans,
     day_totals,
+    idle_devices,
+    idle_since,
     is_online,
 )
 from apps.virtuals.models import AgentDevice, VirtualMachine
+from apps.virtuals.templatetags.dashboard_time import dash_duration
 from core.mixins import DashboardMixin, GroupRequiredMixin, MonitoringAccessMixin
 from view_api.views import AlibabaApiError, powershell_result, refresh_desktop, start_powershell, write_log
 from view_dashboards.helpers import sync_desktops_if_stale
@@ -109,6 +112,28 @@ class ProductivityView(MonitoringAccessMixin, TemplateView):
         context["day"] = day
         context["is_today"] = day == timezone.localdate()
         return context
+
+
+class IdleWorkersView(MonitoringAccessMixin, View):
+    """Workers idle right now, for the notice in the corner of every dashboard page."""
+
+    def get(self, request):
+        now = timezone.now()
+        rows = []
+        for device in idle_devices(self.monitor_queryset, now):
+            vm = device.virtual_machine
+            since = idle_since(device)
+            rows.append((since, {
+                "id": vm.pk,
+                "key": "{}:{}".format(vm.pk, int(since.timestamp())),
+                "worker": str(vm.user) if vm.user_id else "Unassigned",
+                "computer": vm.name or "Untitled",
+                "app": app_label(device.app),
+                "idle": dash_duration(max(now - since, timedelta())),
+                "url": reverse("view_dashboards:productivity_detail", args=[vm.pk]),
+            }))
+        rows.sort(key=lambda row: row[0])
+        return JsonResponse({"idle": [row for _since, row in rows]})
 
 
 class ProductivityDetailView(MonitoringAccessMixin, TemplateView):

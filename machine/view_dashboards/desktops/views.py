@@ -52,7 +52,6 @@ from view_api.views import (
     refresh_desktop,
     rename_desktop,
     save_desktop_websites,
-    schedule_desktop_stop,
     set_office_bandwidth,
     set_website_access,
     sync_region,
@@ -906,12 +905,9 @@ class DesktopScheduleStopView(GroupRequiredMixin, DashboardMixin, View):
             messages.error(request, message)
             return HttpResponseRedirect(detail_url)
 
-        def ok(message, due=None):
-            payload = {"ok": True, "detail": message}
-            if due is not None:
-                payload["scheduled_stop_at"] = due.isoformat()
+        def ok(message):
             if wants_json:
-                return JsonResponse(payload)
+                return JsonResponse({"ok": True, "detail": message})
             messages.success(request, message)
             return HttpResponseRedirect(detail_url)
 
@@ -920,26 +916,27 @@ class DesktopScheduleStopView(GroupRequiredMixin, DashboardMixin, View):
         except AlibabaApiError:
             pass
         if not vm.vm_id:
-            return fail("Save an Alibaba desktop ID before scheduling a stop.")
+            return fail("Save an Alibaba desktop ID before stopping this computer.")
         if vm.status == "Stopped":
             return fail("This computer is already stopped.")
+        if vm.status == "Stopping":
+            return ok("This computer is already stopping.")
         if vm.status in ("Upgrading", "Updating"):
             return fail(
                 vm.status_detail or "This computer is still updating. Wait until that finishes, then try again."
             )
-        due = schedule_desktop_stop(vm)
+        try:
+            operate_desktop(request, vm, *POWER_ACTIONS["stop"])
+        except AlibabaApiError as exc:
+            if "not running" in str(exc).lower():
+                vm.status = "Stopped"
+                vm.scheduled_stop_at = None
+                vm.save(update_fields=["status", "scheduled_stop_at", "modified"])
+                clear_desktop_speed_caches()
+                return ok("This computer was already stopped.")
+            return fail(str(exc), status=502)
         clear_desktop_speed_caches()
-        log_desktop(
-            request,
-            vm,
-            "Update",
-            details="Scheduled force stop in 5 minutes so screen recording can finish uploading.",
-            new_value=due.isoformat(),
-        )
-        return ok(
-            "Force stop is scheduled. This computer will turn off in about 5 minutes.",
-            due=due,
-        )
+        return ok("Force stop requested. This computer is turning off now.")
 
 
 class DesktopCancelScheduledStopView(GroupRequiredMixin, DashboardMixin, View):

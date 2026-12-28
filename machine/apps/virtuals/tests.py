@@ -106,6 +106,58 @@ class AgentTests(TestCase):
             self.client.post(reverse("view_dashboards:agent_install", args=[self.vm.pk])).status_code, 403
         )
 
+    def test_idle_notice_lists_only_visible_idle_workers(self):
+        now = timezone.now()
+        AgentSpan.objects.create(
+            virtual_machine=self.vm, app="chrome", is_idle=False,
+            started=now - timedelta(minutes=20), ended=now - timedelta(minutes=10),
+        )
+        AgentSpan.objects.create(
+            virtual_machine=self.vm, app="chrome", is_idle=True,
+            started=now - timedelta(minutes=10), ended=now - timedelta(minutes=5),
+        )
+        AgentSpan.objects.create(
+            virtual_machine=self.vm, app="lockapp", is_idle=True,
+            started=now - timedelta(minutes=5), ended=now,
+        )
+        AgentDevice.objects.filter(pk=self.device.pk).update(app="lockapp", is_idle=True, last_seen=now)
+        AgentDevice.objects.create(virtual_machine=self.other, app="excel", is_idle=True, last_seen=now)
+        url = reverse("view_dashboards:idle_workers")
+
+        self.login("idle-admin", "superadmin")
+        self.assertEqual(len(self.client.get(url).json()["idle"]), 2)
+        self.assertContains(self.client.get(reverse("view_dashboards:alert_list")), "data-idle-notice")
+
+        lead = self.login("idle-lead", "leadership")
+        company = Company.objects.create(name="Idle test", slug="idle-test")
+        self.vm.leadership = Leadership.objects.create(company=company, user=lead)
+        self.vm.save()
+        rows = self.client.get(url).json()["idle"]
+        self.assertEqual([(row["worker"], row["computer"], row["idle"]) for row in rows], [("agent-worker", "VM A", "10m")])
+        self.assertContains(self.client.get(reverse("view_dashboards:alert_list")), "data-idle-notice")
+
+        AgentDevice.objects.filter(pk=self.device.pk).update(is_idle=False)
+        self.assertEqual(self.client.get(url).json()["idle"], [])
+        AgentDevice.objects.filter(pk=self.device.pk).update(is_idle=True, last_seen=now - timedelta(minutes=5))
+        self.assertEqual(self.client.get(url).json()["idle"], [])
+
+        self.client.force_login(self.worker)
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_force_stop_turns_the_computer_off_straight_away(self):
+        self.login("stop-admin", "superadmin")
+        with patch("view_dashboards.desktops.views.refresh_desktop"), \
+                patch("view_api.views.call_ecd", return_value={}) as call:
+            response = self.client.post(
+                reverse("view_dashboards:desktop_schedule_stop", args=[self.vm.pk]),
+                headers={"Accept": "application/json"},
+            )
+        self.assertTrue(response.json()["ok"])
+        self.assertEqual(call.call_args.args[0], "StopDesktops")
+        self.vm.refresh_from_db()
+        self.assertEqual(self.vm.status, "Stopping")
+        self.assertIsNone(self.vm.scheduled_stop_at)
+
     def test_install_then_first_report_shows_the_window(self):
         self.login("agent-admin", "superadmin")
         with patch("view_dashboards.productivity.views.refresh_desktop", side_effect=lambda vm: vm), \
@@ -371,7 +423,45 @@ class AppAlertTests(TestCase):
         )
         page = self.client.get(reverse("view_dashboards:productivity"))
         self.assertContains(page, "sidebar-menu-badge")
-        self.client.get(reverse("view_dashboards:alert_list"))
+        page = self.client.get(reverse("view_dashboards:alert_list"))
+        self.assertContains(page, "<tbody data-live>")
+        self.assertContains(page, "setInterval(refresh, 10000)")
         self.assertFalse(AppAlert.objects.filter(seen=False).exists())
         page = self.client.get(reverse("view_dashboards:productivity"))
         self.assertNotContains(page, "sidebar-menu-badge")
+
+
+class TelegramBillingTests(TestCase):
+    def report(self, overdue=False, error=""):
+        return {
+            "ok": not error, "error": error, "overdue": overdue, "cycle": "2026-12",
+            "overdue_amount": 12.5 if overdue else 0.0, "overdue_amount_label": "$12.50",
+            "total_label": "$30.00", "paid_label": "$10.00", "pending_label": "$20.00", "cash_label": "$0.00",
+            "rows": [{"product": "Server \n", "total_label": "$30.00", "paid_label": "$10.00", "pending_label": "$20.00"}],
+        }
+
+    def test_summary_once_a_day_and_overdue_changes(self):
+        from apps.virtuals.telegram_billing import notify
+        morning = timezone.make_aware(datetime(2026, 12, 28, 8, 0))
+        nine = morning + timedelta(hours=1)
+        with patch("apps.virtuals.telegram_billing.send_message") as send:
+            self.assertEqual(notify(self.report(), morning), "")
+            self.assertEqual(notify(self.report(), nine), "summary")
+            self.assertIn("Server: $30.00 / $10.00 / $20.00", send.call_args.args[0])
+            self.assertEqual(notify(self.report(), nine + timedelta(hours=1)), "")
+            self.assertEqual(notify(self.report(overdue=True), nine + timedelta(hours=2)), "overdue")
+            self.assertIn("Unpaid bill: $12.50", send.call_args.args[0])
+            self.assertEqual(notify(self.report(overdue=True), nine + timedelta(hours=3)), "")
+            self.assertEqual(notify(self.report(), nine + timedelta(hours=4)), "cleared")
+            self.assertEqual(notify(self.report(), nine + timedelta(days=1)), "summary")
+
+    def test_failed_read_or_send_is_tried_again(self):
+        from apps.virtuals.models import BillingNotice
+        from apps.virtuals.telegram_billing import TelegramError, notify
+        nine = timezone.make_aware(datetime(2026, 12, 28, 9, 0))
+        with patch("apps.virtuals.telegram_billing.send_message", side_effect=TelegramError("down")):
+            with self.assertRaises(TelegramError):
+                notify(self.report(error="no access"), nine)
+            with self.assertRaises(TelegramError):
+                notify(self.report(overdue=True), nine)
+        self.assertFalse(BillingNotice.objects.filter(overdue=True).exists())

@@ -151,6 +151,31 @@ def is_online(device, now=None):
     return bool(device and device.last_seen and (now or timezone.now()) - device.last_seen <= ONLINE_WITHIN)
 
 
+def idle_since(device):
+    """When this computer's current idle stretch began."""
+    vm = device.virtual_machine
+    spans = AgentSpan.objects.filter(virtual_machine=vm)
+    last_active = spans.filter(is_idle=False).order_by("-ended", "-pk").values_list("ended", flat=True).first()
+    if last_active is not None:
+        spans = spans.filter(ended__gte=last_active)
+    since = None
+    for span in spans.filter(is_idle=True).order_by("-ended", "-pk").only("started", "ended").iterator(chunk_size=50):
+        if since is not None and since - span.ended > MAX_GAP:
+            break
+        since = span.started
+    return since or device.last_seen
+
+
+def idle_devices(desktops, now=None):
+    """Online computers that are idle right now."""
+    now = now or timezone.now()
+    return AgentDevice.objects.filter(
+        virtual_machine__in=desktops,
+        is_idle=True,
+        last_seen__gte=now - ONLINE_WITHIN,
+    ).select_related("virtual_machine", "virtual_machine__user")
+
+
 def day_bounds(day):
     zone = timezone.get_current_timezone()
     start = timezone.make_aware(datetime.combine(day, time.min), zone)

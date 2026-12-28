@@ -117,6 +117,10 @@
         </footer>
     </div>
 
+    {% if is_superadmin or is_leadership and can_monitoring_view %}
+    {% include 'view_dashboards/_group_dashboard/shared/_idle_notice.html' %}
+    {% endif %}
+
     <script src="{% static 'libs/bootstrap/js/bootstrap.bundle.min.js' %}"></script>
     <script src="{% static 'js/dashboard.js' %}"></script>
 

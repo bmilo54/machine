@@ -5,7 +5,7 @@
     <div>
         <h1 class="page-title">Desktops</h1>
         <p class="page-subtitle">Virtual machines recorded in this workspace.</p>
-        <p class="small text-muted-green mb-0">Tick running computers, then Lock Secure DNS or Force stop. Force stop waits 5 minutes, then turns the computer off so screen recording can finish uploading. Stopped computers cannot be selected.</p>
+        <p class="small text-muted-green mb-0">Tick running computers, then Lock Secure DNS or Force stop. Force stop turns the computer off straight away. Stopped computers cannot be selected.</p>
     </div>
     <div class="d-flex flex-wrap align-items-center gap-2">
         <span class="small text-muted-green" data-bulk-status></span>
@@ -357,7 +357,7 @@ document.querySelectorAll("[data-copy-signin]").forEach(function (button) {
                 if (statusEl) statusEl.textContent = summary;
                 busy = false;
                 refresh();
-                if (options.reloadOnSuccess && ok) {
+                if (options.reloadOnSuccess && ok && !failed.length) {
                     setTimeout(function () { window.location.reload(); }, 800);
                 }
                 return;
@@ -408,20 +408,24 @@ document.querySelectorAll("[data-copy-signin]").forEach(function (button) {
             runBulk({
                 urlTemplate: stopBtn.getAttribute("data-url-template") || "",
                 confirm: function (n) {
-                    return "Schedule force stop for " + n + " computer(s)? "
-                        + "Each one stays on for 5 minutes so screen recording can finish uploading, then turns off.";
+                    return "Force stop " + n + " computer(s) now? "
+                        + "Each one turns off straight away. Unsaved work and a recording that has not uploaded can be lost.";
                 },
-                progress: function (i, n) { return "Scheduling " + i + " of " + n + "…"; },
-                doneWord: "scheduled",
-                onRowOk: function (box, row, payload) {
+                progress: function (i, n) { return "Stopping " + i + " of " + n + "…"; },
+                doneWord: "stopping",
+                reloadOnSuccess: true,
+                onRowOk: function (box, row) {
+                    box.disabled = true;
                     if (!row) return;
-                    var sched = row.querySelector("[data-scheduled-stop]");
-                    if (!sched) return;
-                    sched.hidden = false;
-                    if (payload && payload.scheduled_stop_at) {
-                        sched.setAttribute("data-due", payload.scheduled_stop_at);
+                    var badge = row.querySelector("[data-desktop-badge]");
+                    if (badge) {
+                        badge.textContent = "Stopping";
+                        badge.className = "badge-table pending";
                     }
-                    updateCountdowns();
+                    var bar = row.querySelector("[data-desktop-bar]");
+                    if (bar) bar.style.display = "";
+                    var sched = row.querySelector("[data-scheduled-stop]");
+                    if (sched) sched.hidden = true;
                 }
             });
         });

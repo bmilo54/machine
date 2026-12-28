@@ -169,12 +169,14 @@ def account_billing_report():
     pending = 0.0
     overdue_amount = 0.0
     paid = 0.0
+    total = 0.0
     rows = []
     try:
         overview = query_bill_overview(current_cycle)
         currency = overview.get("currency") or currency
         pending = overview.get("outstanding") or 0.0
         paid = overview.get("paid") or 0.0
+        total = overview.get("after_tax") or 0.0
         for row in overview.get("rows") or []:
             if (row.get("outstanding") or 0) <= 0 and (row.get("after_tax") or 0) <= 0:
                 continue
@@ -253,6 +255,7 @@ def account_billing_report():
         "pending_label": _money_label(pending, currency),
         "overdue_amount_label": _money_label(overdue_amount, currency),
         "paid_label": _money_label(paid, currency),
+        "total_label": _money_label(total, currency),
         "currency": currency,
         "cycle": current_cycle,
         "threshold": threshold,
