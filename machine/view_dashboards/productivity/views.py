@@ -130,6 +130,8 @@ class IdleWorkersView(MonitoringAccessMixin, View):
                 "computer": vm.name or "Untitled",
                 "app": app_label(device.app),
                 "idle": dash_duration(max(now - since, timedelta())),
+                "seconds": int(max(now - since, timedelta()).total_seconds()),
+                "since": timezone.localtime(since).strftime("%H:%M"),
                 "url": reverse("view_dashboards:productivity_detail", args=[vm.pk]),
             }))
         rows.sort(key=lambda row: row[0])

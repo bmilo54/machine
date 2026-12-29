@@ -1,77 +1,170 @@
 <style>
     .idle-notice {
         position: fixed;
-        right: 1rem;
-        bottom: 1rem;
+        right: 1.25rem;
+        bottom: 1.25rem;
         z-index: 1040;
-        width: min(20rem, calc(100vw - 2rem));
-        background: #fff;
-        border: 1px solid rgba(217, 119, 6, 0.35);
-        border-radius: 12px;
-        box-shadow: 0 10px 30px rgba(11, 19, 15, 0.18);
+        width: min(22rem, calc(100vw - 2rem));
+        background: var(--card-background, #fff);
+        border: 1px solid var(--border-light, #E9EFEF);
+        border-radius: var(--radius-xl, 18px);
+        box-shadow: 0 18px 45px rgba(5, 28, 18, 0.22);
         overflow: hidden;
         font-size: 0.85rem;
+        color: var(--text-main, #0B130F);
+        animation: idle-notice-in 0.25s ease-out;
     }
     .idle-notice[hidden] { display: none; }
-    .idle-notice.collapsed { width: auto; }
-    .idle-notice.collapsed .idle-notice-body { display: none; }
+    @keyframes idle-notice-in {
+        from { opacity: 0; transform: translateY(12px); }
+        to { opacity: 1; transform: none; }
+    }
     .idle-notice-head {
         display: flex;
         align-items: center;
-        gap: 0.5rem;
+        gap: 0.7rem;
         width: 100%;
-        padding: 0.65rem 0.85rem;
+        padding: 0.85rem 1rem;
         border: 0;
-        background: #fff7e6;
-        color: #92400e;
-        font-weight: 700;
+        background: var(--brand-forest-medium, #072F1F);
+        color: #fff;
         text-align: left;
     }
-    .idle-notice-head span { flex: 1; }
+    .idle-notice-head:focus-visible { outline: 2px solid var(--brand-lime, #B4F105); outline-offset: -3px; }
+    .idle-notice-dot {
+        position: relative;
+        flex: none;
+        width: 0.6rem;
+        height: 0.6rem;
+        border-radius: 50%;
+        background: var(--sys-orange, #F97316);
+    }
+    .idle-notice-dot::after {
+        content: "";
+        position: absolute;
+        inset: -4px;
+        border-radius: 50%;
+        background: rgba(249, 115, 22, 0.35);
+        animation: idle-notice-pulse 1.8s ease-out infinite;
+    }
+    @keyframes idle-notice-pulse {
+        from { transform: scale(0.6); opacity: 1; }
+        to { transform: scale(1.6); opacity: 0; }
+    }
+    .idle-notice-heading { flex: 1; min-width: 0; }
+    .idle-notice-title { display: block; font-weight: 700; font-size: 0.92rem; line-height: 1.25; }
+    .idle-notice-hint { display: block; margin-top: 0.1rem; color: #A9BDB3; font-size: 0.72rem; }
+    .idle-notice-caret {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+        width: 1.75rem;
+        height: 1.75rem;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.1);
+        font-size: 0.8rem;
+    }
+    .idle-notice.collapsed {
+        width: auto;
+        border-color: transparent;
+        border-radius: 999px;
+    }
+    .idle-notice.collapsed .idle-notice-head { padding: 0.55rem 0.6rem 0.55rem 1rem; }
+    .idle-notice.collapsed .idle-notice-body,
+    .idle-notice.collapsed .idle-notice-hint { display: none; }
     .idle-notice-list {
         list-style: none;
         margin: 0;
-        padding: 0;
-        max-height: 16rem;
+        padding: 0.4rem;
+        max-height: min(19rem, 45vh);
         overflow-y: auto;
     }
-    .idle-notice-list a {
+    .idle-notice-row {
         display: flex;
-        justify-content: space-between;
-        gap: 0.75rem;
-        padding: 0.5rem 0.85rem;
-        border-top: 1px solid rgba(11, 19, 15, 0.08);
-        color: #0b130f;
+        align-items: center;
+        gap: 0.7rem;
+        padding: 0.6rem 0.6rem;
+        border-radius: var(--radius-md, 10px);
+        color: inherit;
         text-decoration: none;
+        transition: background 0.15s ease;
     }
-    .idle-notice-list a:hover { background: #f7faf8; }
-    .idle-notice-who { min-width: 0; }
+    .idle-notice-row:hover,
+    .idle-notice-row:focus-visible { background: #F4F6F5; color: inherit; }
+    .idle-notice-list li + li { border-top: 1px solid var(--border-light, #E9EFEF); }
+    .idle-notice-avatar {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+        width: 2.1rem;
+        height: 2.1rem;
+        border-radius: 50%;
+        background: #EAF1ED;
+        color: var(--brand-forest-medium, #072F1F);
+        font-weight: 800;
+        font-size: 0.8rem;
+        text-transform: uppercase;
+    }
+    .idle-notice-who { flex: 1; min-width: 0; }
+    .idle-notice-name,
     .idle-notice-sub {
         display: block;
-        color: #6b7280;
-        font-size: 0.75rem;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
     }
-    .idle-notice-time { white-space: nowrap; color: #b45309; font-weight: 700; }
+    .idle-notice-name { font-weight: 700; font-size: 0.86rem; }
+    .idle-notice-sub { color: var(--text-muted-green, #6C7E75); font-size: 0.72rem; margin-top: 0.05rem; }
+    .idle-notice-when { flex: none; text-align: right; }
+    .idle-notice-time {
+        display: inline-block;
+        padding: 0.15rem 0.5rem;
+        border-radius: 999px;
+        background: var(--sys-orange-bg, #FFEDD5);
+        color: #B4410B;
+        font-weight: 800;
+        font-size: 0.75rem;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+    }
+    .idle-notice-time.long { background: var(--sys-red-bg, #FEE2E2); color: #B91C1C; }
+    .idle-notice-since { display: block; margin-top: 0.15rem; color: var(--text-muted-green, #6C7E75); font-size: 0.68rem; white-space: nowrap; }
     .idle-notice-foot {
-        display: block;
-        padding: 0.5rem 0.85rem;
-        border-top: 1px solid rgba(11, 19, 15, 0.08);
-        color: #072F1F;
-        font-weight: 600;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.4rem;
+        margin: 0.2rem 0.75rem 0.75rem;
+        padding: 0.55rem 0.85rem;
+        border-radius: var(--radius-md, 10px);
+        background: var(--brand-lime, #B4F105);
+        color: var(--brand-forest-dark, #051C12);
+        font-weight: 700;
+        font-size: 0.8rem;
+        text-decoration: none;
+    }
+    .idle-notice-foot:hover { background: var(--brand-lime-hover, #c1f824); color: var(--brand-forest-dark, #051C12); }
+    @media (max-width: 575.98px) {
+        .idle-notice { right: 1rem; bottom: 1rem; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .idle-notice, .idle-notice-dot::after { animation: none; }
     }
 </style>
 <aside class="idle-notice" data-idle-notice data-url="{% url 'view_dashboards:idle_workers' %}" aria-label="Idle workers" hidden>
-    <button class="idle-notice-head" type="button" aria-expanded="true" data-idle-toggle>
-        <i class="bi bi-pause-circle-fill" aria-hidden="true"></i>
-        <span data-idle-title role="status"></span>
-        <i class="bi bi-chevron-down" aria-hidden="true" data-idle-caret></i>
+    <button class="idle-notice-head" type="button" aria-expanded="true" aria-controls="idle-notice-body" data-idle-toggle>
+        <span class="idle-notice-dot" aria-hidden="true"></span>
+        <span class="idle-notice-heading">
+            <span class="idle-notice-title" data-idle-title role="status"></span>
+            <span class="idle-notice-hint">No keyboard or mouse for at least 2 minutes</span>
+        </span>
+        <span class="idle-notice-caret"><i class="bi bi-chevron-down" aria-hidden="true" data-idle-caret></i></span>
     </button>
-    <div class="idle-notice-body">
+    <div class="idle-notice-body" id="idle-notice-body">
         <ul class="idle-notice-list" data-idle-list></ul>
-        <a class="idle-notice-foot" href="{% url 'view_dashboards:productivity' %}">Open Productivity</a>
+        <a class="idle-notice-foot" href="{% url 'view_dashboards:productivity' %}"><i class="bi bi-bar-chart" aria-hidden="true"></i> Open Productivity</a>
     </div>
 </aside>
 <script>
@@ -83,6 +176,7 @@
     var list = box.querySelector("[data-idle-list]");
     var storeKey = "idle-notice-hidden";
     var rows = [];
+    var shown = "";
 
     function readHidden() {
         try { return JSON.parse(sessionStorage.getItem(storeKey) || "null"); } catch (e) { return null; }
@@ -96,6 +190,7 @@
     function setCollapsed(collapsed) {
         box.classList.toggle("collapsed", collapsed);
         toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+        toggle.title = collapsed ? "Show idle workers" : "Minimize";
         caret.className = "bi " + (collapsed ? "bi-chevron-up" : "bi-chevron-down");
     }
     toggle.addEventListener("click", function () {
@@ -104,24 +199,29 @@
         setCollapsed(collapsed);
     });
 
+    function el(tag, className, text) {
+        var node = document.createElement(tag);
+        node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+    }
+
     function item(row) {
         var li = document.createElement("li");
-        var link = document.createElement("a");
+        var link = el("a", "idle-notice-row");
         link.href = row.url;
-        var who = document.createElement("span");
-        who.className = "idle-notice-who";
-        var name = document.createElement("strong");
-        name.textContent = row.worker;
-        var sub = document.createElement("span");
-        sub.className = "idle-notice-sub";
-        sub.textContent = row.computer + " · " + row.app;
-        who.appendChild(name);
-        who.appendChild(sub);
-        var time = document.createElement("span");
-        time.className = "idle-notice-time";
-        time.textContent = row.idle;
+        link.title = "See " + row.worker + "'s details";
+        var avatar = el("span", "idle-notice-avatar", (row.worker || "?").charAt(0));
+        avatar.setAttribute("aria-hidden", "true");
+        var who = el("span", "idle-notice-who");
+        who.appendChild(el("span", "idle-notice-name", row.worker));
+        who.appendChild(el("span", "idle-notice-sub", row.computer + " · " + row.app));
+        var when = el("span", "idle-notice-when");
+        when.appendChild(el("span", "idle-notice-time" + (row.seconds >= 1800 ? " long" : ""), "Idle " + row.idle));
+        if (row.since) when.appendChild(el("span", "idle-notice-since", "since " + row.since));
+        link.appendChild(avatar);
         link.appendChild(who);
-        link.appendChild(time);
+        link.appendChild(when);
         li.appendChild(link);
         return li;
     }
@@ -135,9 +235,13 @@
         }
         var text = rows.length + (rows.length === 1 ? " worker idle now" : " workers idle now");
         if (title.textContent !== text) title.textContent = text;
-        var scroll = list.scrollTop;
-        list.replaceChildren.apply(list, rows.map(item));
-        list.scrollTop = scroll;
+        var signature = JSON.stringify(rows);
+        if (signature !== shown) {
+            shown = signature;
+            var scroll = list.scrollTop;
+            list.replaceChildren.apply(list, rows.map(item));
+            list.scrollTop = scroll;
+        }
         // A minimized notice opens again when another worker goes idle.
         var hidden = readHidden();
         var collapsed = Array.isArray(hidden) && rows.every(function (row) { return hidden.indexOf(row.key) !== -1; });
